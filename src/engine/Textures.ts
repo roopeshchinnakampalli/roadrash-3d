@@ -13,106 +13,126 @@ export class TextureFactory {
     const h = 1024;
     const p = stage.palette;
 
-    // 1. Albedo Map (Full highway cross-section: shoulder + curb + 3 lanes + curb + shoulder)
     const colorCanvas = document.createElement('canvas');
     colorCanvas.width = w;
     colorCanvas.height = h;
     const ctx = colorCanvas.getContext('2d')!;
 
-    // Paved outer shoulders
-    ctx.fillStyle = p.shoulderColor;
-    ctx.fillRect(0, 0, w, h);
-
-    // Painted curbs (x: 84..120 and 904..940)
-    const curbStripeH = 128;
-    for (let y = 0; y < h; y += curbStripeH) {
-      const col = (y / curbStripeH) % 2 === 0 ? p.curbPrimary : p.curbSecondary;
-      ctx.fillStyle = col;
-      ctx.fillRect(84, y, 36, curbStripeH);
-      ctx.fillRect(w - 120, y, 36, curbStripeH);
-    }
-
-    // Main asphalt roadbed (x: 120..904 -> width 784px across 3 lanes)
-    ctx.fillStyle = p.asphaltBase;
-    ctx.fillRect(120, 0, w - 240, h);
-
-    // Deterministic asphalt aggregate grain & subtle tire wear tracks
     let seed = stage.seed * 7919;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
 
+    // 1. Gravel/Paved Outer Shoulders with natural variation
+    ctx.fillStyle = p.shoulderColor;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4200; i++) {
+      const sx = rand() > 0.5 ? rand() * 88 : w - 88 + rand() * 88;
+      const sy = rand() * h;
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.14)';
+      ctx.fillRect(sx, sy, 3 + rand() * 4, 2 + rand() * 4);
+    }
+
+    // 2. Painted Curbs (subtle weathered edge stripes)
+    const curbStripeH = 128;
+    for (let y = 0; y < h; y += curbStripeH) {
+      const col = (y / curbStripeH) % 2 === 0 ? p.curbPrimary : p.curbSecondary;
+      ctx.fillStyle = col;
+      ctx.fillRect(88, y, 28, curbStripeH);
+      ctx.fillRect(w - 116, y, 28, curbStripeH);
+    }
+
+    // 3. Main Asphalt Roadbed (x: 116..908)
+    ctx.fillStyle = p.asphaltBase;
+    ctx.fillRect(116, 0, w - 232, h);
+
     // Subtle darkened tire wear bands down each lane center
-    const laneCenters = [250, 512, 774];
+    const laneCenters = [248, 512, 776];
     for (const lc of laneCenters) {
-      const grad = ctx.createLinearGradient(lc - 65, 0, lc + 65, 0);
+      const grad = ctx.createLinearGradient(lc - 72, 0, lc + 72, 0);
       grad.addColorStop(0, 'rgba(0,0,0,0)');
-      grad.addColorStop(0.5, 'rgba(0,0,0,0.16)');
+      grad.addColorStop(0.5, 'rgba(0,0,0,0.2)');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(lc - 65, 0, 130, h);
+      ctx.fillRect(lc - 72, 0, 144, h);
     }
 
-    for (let i = 0; i < 12000; i++) {
-      const gx = 120 + rand() * (w - 240);
+    // Fine realistic aggregate & mineral speckles
+    for (let i = 0; i < 18000; i++) {
+      const gx = 116 + rand() * (w - 232);
       const gy = rand() * h;
-      const bright = rand() > 0.5;
-      ctx.fillStyle = bright ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)';
-      ctx.fillRect(gx, gy, 2 + rand() * 2, 2 + rand() * 3);
+      const bright = rand() > 0.48;
+      ctx.fillStyle = bright ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.13)';
+      ctx.fillRect(gx, gy, 1.5 + rand() * 2, 1.5 + rand() * 3);
     }
 
-    // Solid white outer edge lines
-    ctx.fillStyle = p.isNight ? '#00f0ff' : '#e8ecf0';
-    ctx.fillRect(126, 0, 10, h);
-    ctx.fillRect(w - 136, 0, 10, h);
+    // Subtle tar repair seams
+    ctx.strokeStyle = 'rgba(12, 14, 18, 0.35)';
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath();
+      const y0 = rand() * h;
+      ctx.moveTo(140 + rand() * 200, y0);
+      ctx.bezierCurveTo(360, y0 + (rand() - 0.5) * 35, 620, y0 + (rand() - 0.5) * 35, 860 - rand() * 140, y0 + (rand() - 0.5) * 20);
+      ctx.stroke();
+    }
 
-    // Double yellow divider separating oncoming left lane from same-direction lanes
-    const divX = 381;
-    ctx.fillStyle = '#f7c531';
-    ctx.fillRect(divX - 10, 0, 8, h);
-    ctx.fillRect(divX + 2, 0, 8, h);
+    // Crisp outer fog lines
+    ctx.fillStyle = p.isNight ? '#38bdf8' : '#e6ebf0';
+    ctx.fillRect(124, 0, 9, h);
+    ctx.fillRect(w - 133, 0, 9, h);
+
+    // Double yellow divider separating oncoming left lane
+    const divX = 380;
+    ctx.fillStyle = '#f5c22e';
+    ctx.fillRect(divX - 9, 0, 7, h);
+    ctx.fillRect(divX + 2, 0, 7, h);
 
     // Dashed white lane divider between middle & right lane
-    const dashX = 643;
-    ctx.fillStyle = '#edf2f7';
+    const dashX = 644;
+    ctx.fillStyle = '#e8eef5';
     for (let y = 32; y < h; y += 256) {
-      ctx.fillRect(dashX - 5, y, 10, 128);
+      ctx.fillRect(dashX - 4.5, y, 9, 122);
     }
 
-    // 2. Roughness Map (darker = glossier wet reflections!)
+    // 4. Roughness Map (realistic wet puddles + dry shoulder grit)
     const roughCanvas = document.createElement('canvas');
     roughCanvas.width = 512;
     roughCanvas.height = 512;
     const rctx = roughCanvas.getContext('2d')!;
-    const baseRough = Math.round((1 - p.asphaltWetness * 0.78) * 235);
+    const baseRough = Math.round((1 - p.asphaltWetness * 0.7) * 230);
     rctx.fillStyle = `rgb(${baseRough},${baseRough},${baseRough})`;
     rctx.fillRect(0, 0, 512, 512);
 
-    // Wet puddles & glossy tire tracks
-    if (p.asphaltWetness > 0.2) {
-      for (let i = 0; i < 65; i++) {
-        const px = 60 + rand() * 390;
+    // Dry matte shoulders
+    rctx.fillStyle = 'rgb(245,245,245)';
+    rctx.fillRect(0, 0, 56, 512);
+    rctx.fillRect(456, 0, 56, 512);
+
+    if (p.asphaltWetness > 0.18) {
+      for (let i = 0; i < 75; i++) {
+        const px = 68 + rand() * 376;
         const py = rand() * 512;
-        const rx = 18 + rand() * 54;
-        const ry = 28 + rand() * 90;
-        const sheen = Math.max(18, Math.round(baseRough * (1 - p.asphaltWetness * 0.65)));
-        rctx.fillStyle = `rgba(${sheen},${sheen},${sheen},0.55)`;
+        const rx = 14 + rand() * 44;
+        const ry = 28 + rand() * 95;
+        const sheen = Math.max(26, Math.round(baseRough * (1 - p.asphaltWetness * 0.6)));
+        rctx.fillStyle = `rgba(${sheen},${sheen},${sheen},0.5)`;
         rctx.beginPath();
         rctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
         rctx.fill();
       }
     }
 
-    // 3. Bump Map (fine asphalt aggregate)
+    // 5. Bump Map (micro asphalt roughness)
     const bumpCanvas = document.createElement('canvas');
     bumpCanvas.width = 256;
     bumpCanvas.height = 256;
     const bctx = bumpCanvas.getContext('2d')!;
     bctx.fillStyle = '#808080';
     bctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 5500; i++) {
-      const v = Math.floor(95 + rand() * 75);
+    for (let i = 0; i < 6500; i++) {
+      const v = Math.floor(92 + rand() * 80);
       bctx.fillStyle = `rgb(${v},${v},${v})`;
       bctx.fillRect(rand() * 256, rand() * 256, 2, 2);
     }
@@ -142,44 +162,50 @@ export class TextureFactory {
 
     const grad = ctx.createLinearGradient(0, 0, 0, 512);
     grad.addColorStop(0, p.skyTop);
-    grad.addColorStop(0.46, p.skyHorizon);
-    grad.addColorStop(0.54, p.skyBottom);
+    grad.addColorStop(0.42, p.skyHorizon);
+    grad.addColorStop(0.51, p.skyBottom);
     grad.addColorStop(1, p.skyBottom);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 1024, 512);
 
+    let s = stage.seed * 9187;
+    const rand = () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+
     if (p.isNight) {
-      // Crisp night starfield + distant neon city horizon glow
-      let s = 9182;
-      const rand = () => {
-        s = (s * 16807) % 2147483647;
-        return (s - 1) / 2147483646;
-      };
-      for (let i = 0; i < 420; i++) {
+      // Crisp fine stars (not chunky squares)
+      for (let i = 0; i < 520; i++) {
         const x = rand() * 1024;
-        const y = rand() * 215;
-        const a = 0.35 + rand() * 0.65;
-        const sz = rand() > 0.85 ? 2 : 1;
-        ctx.fillStyle = `rgba(220,235,255,${a})`;
-        ctx.fillRect(x, y, sz, sz);
-      }
-      // Subtle cyber-magenta horizon haze
-      const hGrad = ctx.createLinearGradient(0, 210, 0, 275);
-      hGrad.addColorStop(0, 'rgba(255,42,133,0)');
-      hGrad.addColorStop(0.6, 'rgba(255,42,133,0.32)');
-      hGrad.addColorStop(1, 'rgba(0,240,255,0.18)');
-      ctx.fillStyle = hGrad;
-      ctx.fillRect(0, 210, 1024, 65);
-    } else {
-      // Stylized layered clouds across upper sky
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
-      for (let i = 0; i < 16; i++) {
-        const cx = (i * 79) % 1024;
-        const cy = 60 + ((i * 41) % 115);
-        const cw = 90 + ((i * 37) % 130);
-        const ch = 12 + ((i * 19) % 18);
+        const y = rand() * 210;
+        const r = rand() > 0.88 ? 1.2 : 0.7;
+        ctx.fillStyle = `rgba(225,238,255,${0.25 + rand() * 0.7})`;
         ctx.beginPath();
-        ctx.ellipse(cx, cy, cw, ch, 0, 0, Math.PI * 2);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Subtle atmospheric city skyglow along horizon
+      const glow = ctx.createLinearGradient(0, 195, 0, 268);
+      glow.addColorStop(0, 'rgba(139, 92, 246, 0)');
+      glow.addColorStop(0.6, 'rgba(236, 72, 153, 0.28)');
+      glow.addColorStop(1, 'rgba(14, 165, 233, 0.22)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 195, 1024, 73);
+    } else {
+      // Soft painterly cumulus & cirrus cloud wisps
+      for (let i = 0; i < 38; i++) {
+        const cx = rand() * 1024;
+        const cy = 65 + rand() * 135;
+        const rw = 55 + rand() * 115;
+        const rh = 9 + rand() * 18;
+        const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, rw);
+        cg.addColorStop(0, 'rgba(255,252,245,0.34)');
+        cg.addColorStop(0.55, 'rgba(255,245,235,0.14)');
+        cg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -198,7 +224,6 @@ export class TextureFactory {
     ctx.fillStyle = '#0e1118';
     ctx.fillRect(0, 0, 1024, 256);
 
-    // Checkered top & bottom trim
     for (let x = 0; x < 1024; x += 32) {
       const even = (x / 32) % 2 === 0;
       ctx.fillStyle = even ? '#ffffff' : '#111111';
@@ -223,14 +248,46 @@ export class TextureFactory {
     return tex;
   }
 
-  public static createBuildingTexture(): THREE.CanvasTexture {
+  public static createHighwaySignTexture(title: string, subtitle: string, bgHex: string): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 512;
+    canvas.width = 1024;
+    canvas.height = 256;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#0f1324';
-    ctx.fillRect(0, 0, 256, 512);
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, 1024, 256);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(14, 14, 996, 228);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 76px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(title, 512, 98);
+
+    ctx.fillStyle = '#e2f5e9';
+    ctx.font = '700 44px system-ui, -apple-system, sans-serif';
+    ctx.fillText(subtitle, 512, 182);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  public static createBuildingTexture(): THREE.CanvasTexture {
+    // Sleek modern glass skyscraper facade with realistic architectural window rows & mullions
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 1024;
+    const ctx = canvas.getContext('2d')!;
+
+    // Deep architectural glass-steel base
+    const baseGrad = ctx.createLinearGradient(0, 0, 0, 1024);
+    baseGrad.addColorStop(0, '#0c1222');
+    baseGrad.addColorStop(1, '#162038');
+    ctx.fillStyle = baseGrad;
+    ctx.fillRect(0, 0, 512, 1024);
 
     let s = 4451;
     const rand = () => {
@@ -238,17 +295,39 @@ export class TextureFactory {
       return (s - 1) / 2147483646;
     };
 
-    const windowColors = ['#00f0ff', '#ff2a85', '#ffd54f', '#80deea', '#ffffff'];
-    for (let y = 16; y < 496; y += 20) {
-      for (let x = 14; x < 242; x += 22) {
-        if (rand() > 0.42) {
-          ctx.fillStyle = windowColors[Math.floor(rand() * windowColors.length)];
-          ctx.globalAlpha = 0.45 + rand() * 0.55;
-          ctx.fillRect(x, y, 12, 10);
+    // Subtle warm/cool architectural office interior lights (realistic proportion, no chunky candy blocks!)
+    const tones = ['#dbeafe', '#fef3c7', '#bae6fd', '#fde68a', '#e0f2fe', '#c4b5fd'];
+    const floors = 42;
+    const cols = 16;
+    const cellW = 512 / cols;
+    const cellH = 1024 / floors;
+
+    for (let f = 1; f < floors - 1; f++) {
+      // Whole-floor occupancy bias looks much more realistic than random single cells
+      const floorLitChance = rand() > 0.35 ? 0.55 : 0.14;
+      const floorTone = tones[Math.floor(rand() * tones.length)];
+      for (let c = 1; c < cols - 1; c++) {
+        if (rand() < floorLitChance) {
+          ctx.fillStyle = rand() > 0.88 ? '#38bdf8' : floorTone;
+          ctx.globalAlpha = 0.28 + rand() * 0.55;
+          ctx.fillRect(c * cellW + 4, f * cellH + 5, cellW - 8, cellH - 10);
         }
       }
+      // Subtle floor spandrel dark steel beam
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#090d18';
+      ctx.fillRect(0, f * cellH, 512, 4);
     }
-    ctx.globalAlpha = 1;
+
+    // Vertical dark steel mullions
+    ctx.fillStyle = 'rgba(7, 10, 18, 0.72)';
+    for (let c = 0; c <= cols; c++) {
+      ctx.fillRect(c * cellW - 1.5, 0, 3, 1024);
+    }
+
+    // Subtle rooftop neon architectural crown stripe
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(0, 12, 512, 6);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
@@ -298,12 +377,13 @@ export class TextureFactory {
     canvas.width = 512;
     canvas.height = 512;
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#12151e';
+    ctx.fillStyle = '#0f131c';
     ctx.fillRect(0, 0, 512, 512);
 
-    ctx.strokeStyle = 'rgba(0, 229, 255, 0.16)';
+    // Sleek polished concrete showroom tiles
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
     ctx.lineWidth = 2;
-    for (let i = 0; i <= 512; i += 64) {
+    for (let i = 0; i <= 512; i += 128) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
       ctx.lineTo(i, 512);

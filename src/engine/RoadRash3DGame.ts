@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 import {
   BikeSpec,
@@ -108,6 +109,8 @@ export class RoadRash3DGame {
   private callbacks: GameCallbacks;
 
   private renderer: THREE.WebGLRenderer;
+  private pmremGenerator: THREE.PMREMGenerator;
+  private studioEnvRT: THREE.WebGLRenderTarget;
   private composer: EffectComposer;
   private bloomPass: UnrealBloomPass;
   private scene: THREE.Scene;
@@ -201,18 +204,26 @@ export class RoadRash3DGame {
     this.audio = new AudioEngine();
     this.input.onFirstInput(() => this.audio.unlock());
 
-    // 1. WebGLRenderer with ACES Filmic Tone Mapping
+    // 1. WebGLRenderer with ACES Filmic Tone Mapping & PMREM Environment Reflections!
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
+    this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    this.pmremGenerator.compileEquirectangularShader();
+    const roomEnv = new RoomEnvironment();
+    this.studioEnvRT = this.pmremGenerator.fromScene(roomEnv, 0.04);
+    roomEnv.dispose();
+
     // 2. Main Race Scene & Camera
     this.scene = new THREE.Scene();
+    this.scene.environment = this.studioEnvRT.texture;
+    this.scene.environmentIntensity = 0.65;
     this.camera = new THREE.PerspectiveCamera(64, container.clientWidth / container.clientHeight, 0.25, 1600);
 
     // Lights
@@ -248,12 +259,15 @@ export class RoadRash3DGame {
     this.scene.add(this.particles.points);
     this.scene.add(this.dynamicGroup);
 
-    // 3. Dedicated 3D Bike Shop Showroom Scene
+    // 3. Dedicated 3D Bike Shop Showroom Scene (with real studio PMREM reflections!)
     this.garageScene = new THREE.Scene();
-    this.garageScene.background = new THREE.Color(0x090c14);
-    this.garageScene.fog = new THREE.FogExp2(0x090c14, 0.045);
-    this.garageCamera = new THREE.PerspectiveCamera(42, container.clientWidth / container.clientHeight, 0.1, 100);
+    this.garageScene.background = new THREE.Color(0x0b0f18);
+    this.garageScene.fog = new THREE.FogExp2(0x0b0f18, 0.04);
+    this.garageScene.environment = this.studioEnvRT.texture;
+    this.garageScene.environmentIntensity = 1.15;
+    this.garageCamera = new THREE.PerspectiveCamera(40, container.clientWidth / container.clientHeight, 0.1, 100);
     this.garageTurntable = new THREE.Group();
+    this.garageTurntable.rotation.y = 1.05; // Showcase crisp 3/4 side profile immediately!
     this.setupGarageEnvironment();
 
     // 4. Post-Processing Pipeline (RenderPass + UnrealBloomPass + OutputPass)
@@ -263,9 +277,9 @@ export class RoadRash3DGame {
     this.garageRenderPass.enabled = false;
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(container.clientWidth, container.clientHeight),
-      0.48,
-      0.45,
-      0.82
+      0.34,
+      0.38,
+      1.15
     );
     const outputPass = new OutputPass();
     this.composer.addPass(this.raceRenderPass);
@@ -341,6 +355,7 @@ export class RoadRash3DGame {
     this.audio.unlock();
     const equipped = this.career.getEquippedBike();
     this.selectedGarageBikeIndex = Math.max(0, BIKE_CATALOG.findIndex((b) => b.id === equipped.id));
+    this.garageTurntable.rotation.y = 1.05;
     this.showGarageBike(this.selectedGarageBikeIndex);
     this.setMode('GARAGE');
     this.audio.playClick();
@@ -402,7 +417,7 @@ export class RoadRash3DGame {
     this.raceRenderPass.enabled = !isGarage;
     this.garageRenderPass.enabled = isGarage;
     if (isGarage) {
-      this.bloomPass.strength = 0.55;
+      this.bloomPass.strength = 0.26;
     } else if (this.track) {
       this.bloomPass.strength = this.track.stage.palette.bloomStrength;
     }
@@ -433,6 +448,7 @@ export class RoadRash3DGame {
     // Configure atmosphere, sky dome, fog, and lighting for this biome
     const p = stage.palette;
     this.scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity);
+    this.scene.environmentIntensity = p.isNight ? 0.45 : 0.78;
     this.sunLight.color.setHex(p.sunColor);
     this.sunLight.intensity = p.sunIntensity;
     this.hemiLight.color.setHex(p.hemiSky);
