@@ -1,0 +1,20 @@
+{
+  "name": "roadrash-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Modern 3D browser remake of classic Road Rash built with Vite, TypeScript, and Three.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.172.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}

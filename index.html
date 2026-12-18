@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ROAD RASH 3D — Modern WebGL Edition</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0f1a'/%3E%3Cpath d='M5 23h22l-4-11H9z' fill='%23ff2a85'/%3E%3Ccircle cx='16' cy='10' r='5' fill='%2300f0ff'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <div id="canvas-container"></div>
+      <div id="nitro-vignette"></div>
+      <div id="callout-layer"></div>
+
+      <!-- TITLE / STAGE SELECT OVERLAY -->
+      <section id="title-screen" class="overlay">
+        <header class="career-bar glass">
+          <div class="career-stats">
+            <span class="pill cash">CASH <strong id="title-cash">$600</strong></span>
+            <span class="pill bike">BIKE <strong id="title-bike">SHURIKEN 400</strong></span>
+            <span class="pill qual">QUALIFIED <strong id="title-qual">0/5</strong></span>
+          </div>
+          <div class="career-actions">
+            <button id="btn-open-garage" class="btn btn-accent">[B] 3D BIKE GARAGE</button>
+          </div>
+        </header>
+
+        <div class="hero-brand">
+          <div class="eyebrow">MODERN WEBGL 3D • PBR + BLOOM</div>
+          <h1>ROAD RASH <span>3D</span></h1>
+        </div>
+
+        <div class="stage-picker-wrap">
+          <div id="stage-cards" class="stage-cards"></div>
+          <div id="stage-detail" class="stage-detail glass"></div>
+        </div>
+
+        <footer class="title-footer">
+          <button id="btn-start-race" class="btn btn-primary btn-lg">START RACE (ENTER)</button>
+          <div class="controls-strip glass">
+            <span><strong>↑/W</strong> Throttle</span>
+            <span><strong>↓</strong> Brake</span>
+            <span><strong>←/→</strong> Steer</span>
+            <span><strong>A/Z/Space</strong> Punch / Weapon</span>
+            <span><strong>S/X</strong> Kick</span>
+            <span><strong>Shift/N</strong> Nitro</span>
+            <span><strong>V</strong> Camera</span>
+            <span><strong>M</strong> Audio</span>
+            <span><strong>Gamepad</strong> Supported</span>
+          </div>
+        </footer>
+      </section>
+
+      <!-- 3D BIKE SHOP GARAGE OVERLAY -->
+      <section id="garage-screen" class="overlay hidden">
+        <header class="career-bar glass">
+          <div class="career-stats">
+            <span class="garage-title">★ 3D SUPERBIKE GARAGE</span>
+            <span class="pill cash">CASH <strong id="garage-cash">$600</strong></span>
+          </div>
+          <div class="career-actions">
+            <button id="btn-reset-career" class="btn btn-ghost">RESET SAVE</button>
+            <button id="btn-close-garage" class="btn btn-secondary">[ESC] BACK TO STAGES</button>
+          </div>
+        </header>
+
+        <div class="garage-body">
+          <div class="garage-spacer">
+            <div class="turntable-hint">360° LIVE PBR SHOWROOM</div>
+          </div>
+          <aside class="garage-panel glass">
+            <div id="garage-bike-tabs" class="garage-tabs"></div>
+            <div class="garage-spec-head">
+              <div>
+                <div id="garage-bike-class" class="eyebrow">CLASS C</div>
+                <h2 id="garage-bike-name">SHURIKEN 400</h2>
+              </div>
+              <div id="garage-bike-price" class="price-tag">EQUIPPED</div>
+            </div>
+            <p id="garage-bike-tagline" class="bike-tagline"></p>
+
+            <div class="stat-list">
+              <div class="stat-row">
+                <div class="stat-meta"><span>TOP SPEED</span><strong id="stat-speed-val">146 MPH</strong></div>
+                <div class="bar"><div id="stat-speed-bar" class="bar-fill gold"></div></div>
+              </div>
+              <div class="stat-row">
+                <div class="stat-meta"><span>ACCELERATION</span><strong id="stat-accel-val">96%</strong></div>
+                <div class="bar"><div id="stat-accel-bar" class="bar-fill orange"></div></div>
+              </div>
+              <div class="stat-row">
+                <div class="stat-meta"><span>HANDLING</span><strong id="stat-hand-val">100%</strong></div>
+                <div class="bar"><div id="stat-hand-bar" class="bar-fill cyan"></div></div>
+              </div>
+              <div class="stat-row">
+                <div class="stat-meta"><span>BIKE ARMOR</span><strong id="stat-armor-val">100 HP</strong></div>
+                <div class="bar"><div id="stat-armor-bar" class="bar-fill green"></div></div>
+              </div>
+            </div>
+
+            <div class="garage-extra">
+              <div>NITRO BOOST: <strong id="garage-nitro-val">● (1x SHIFT)</strong></div>
+              <div id="garage-fines" class="muted">REPAIR: $350 • BAIL: $400</div>
+            </div>
+
+            <button id="btn-garage-action" class="btn btn-primary btn-block">EQUIPPED</button>
+            <div id="garage-toast" class="garage-toast"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- LIVE RACING HUD -->
+      <section id="race-hud" class="hud hidden">
+        <div class="hud-top">
+          <div class="hud-rank glass">
+            <div class="rank-num" id="hud-rank">1ST</div>
+            <div class="rank-sub" id="hud-total">/ 11</div>
+          </div>
+
+          <div class="hud-track glass">
+            <div class="track-meta">
+              <span id="hud-stage-name">PACIFIC COAST</span>
+              <span id="hud-remaining">2.85 MI</span>
+            </div>
+            <div class="progress-track"><div id="hud-progress" class="progress-fill"></div></div>
+          </div>
+
+          <div class="hud-right-group glass">
+            <div class="hud-chip"><span class="lbl">WPN</span><strong id="hud-weapon">FIST</strong></div>
+            <div class="hud-chip"><span class="lbl">TIME</span><strong id="hud-time">0:00.0</strong></div>
+            <div class="hud-chip"><span class="lbl">CAM</span><strong id="hud-cam">CHASE</strong></div>
+            <button id="btn-mute" class="chip-btn">SFX</button>
+          </div>
+        </div>
+
+        <div id="police-banner" class="police-banner hidden">★ POLICE PURSUIT! OUTRUN OR FIGHT — DON'T CRASH! ★</div>
+        <div id="draft-badge" class="draft-badge hidden">⚡ SLIPSTREAM DRAFTING</div>
+
+        <div class="hud-bottom">
+          <!-- Left Rearview Mirror -->
+          <div class="mirror glass">
+            <div class="mirror-label">MIRROR L</div>
+            <div class="mirror-road"></div>
+            <div id="mirror-left-blips" class="mirror-blips"></div>
+          </div>
+
+          <!-- Center Condition + Target Bars -->
+          <div class="hud-center-panel glass">
+            <div class="hud-bars">
+              <div class="meter">
+                <div class="meter-lbl"><span>RIDER</span><span id="hud-stamina-pct">100%</span></div>
+                <div class="bar"><div id="hud-stamina-bar" class="bar-fill green"></div></div>
+              </div>
+              <div class="meter">
+                <div class="meter-lbl"><span>BIKE</span><span id="hud-bike-pct">100%</span></div>
+                <div class="bar"><div id="hud-bike-bar" class="bar-fill cyan"></div></div>
+              </div>
+            </div>
+            <div id="rival-meter-wrap" class="meter rival-meter hidden">
+              <div class="meter-lbl"><span id="hud-rival-name">RIVAL</span><span id="hud-rival-pct">100%</span></div>
+              <div class="bar"><div id="hud-rival-bar" class="bar-fill purple"></div></div>
+            </div>
+            <div id="hud-controls-hint" class="hud-hint">
+              A/Z: PUNCH • S/X: KICK • SHIFT: NITRO • V: CAM • P: PAUSE
+            </div>
+          </div>
+
+          <!-- Modern Digital Speedometer + RPM + Nitro -->
+          <div class="hud-cluster glass">
+            <div class="speed-readout">
+              <span id="hud-speed">0</span>
+              <span class="unit">MPH</span>
+            </div>
+            <div class="gear-rpm">
+              <span id="hud-gear" class="gear-badge">G1</span>
+              <div class="rpm-bar"><div id="hud-rpm-fill" class="rpm-fill"></div></div>
+            </div>
+            <div id="hud-nitro-pips" class="nitro-pips">NOS ●</div>
+          </div>
+
+          <!-- Right Rearview Mirror -->
+          <div class="mirror glass">
+            <div class="mirror-label">MIRROR R</div>
+            <div class="mirror-road"></div>
+            <div id="mirror-right-blips" class="mirror-blips"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- COUNTDOWN LIGHTS -->
+      <div id="countdown-overlay" class="modal-center hidden">
+        <div class="countdown-box glass">
+          <div class="lights">
+            <span id="light-1" class="light"></span>
+            <span id="light-2" class="light"></span>
+            <span id="light-3" class="light"></span>
+          </div>
+          <div id="countdown-num" class="countdown-num">3</div>
+        </div>
+      </div>
+
+      <!-- PAUSE OVERLAY -->
+      <div id="pause-overlay" class="modal-backdrop hidden">
+        <div class="modal-card glass">
+          <h2>PAUSED</h2>
+          <div class="modal-actions">
+            <button id="btn-resume" class="btn btn-primary">RESUME (P)</button>
+            <button id="btn-restart-pause" class="btn btn-secondary">RESTART (R)</button>
+            <button id="btn-title-pause" class="btn btn-ghost">STAGE SELECT (T)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- POST-RACE / BUSTED / WRECKED OVERLAY -->
+      <div id="end-overlay" class="modal-backdrop hidden">
+        <div class="modal-card results-card glass">
+          <h2 id="end-heading">RACE FINISHED!</h2>
+          <p id="end-subtitle" class="end-sub"></p>
+
+          <div id="end-stats" class="ledger"></div>
+          <div id="end-payout" class="ledger payout-ledger"></div>
+
+          <div class="modal-actions">
+            <button id="btn-race-again" class="btn btn-primary">RACE AGAIN (ENTER)</button>
+            <button id="btn-end-garage" class="btn btn-accent">3D BIKE GARAGE (B)</button>
+            <button id="btn-end-stages" class="btn btn-ghost">STAGES (T)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
