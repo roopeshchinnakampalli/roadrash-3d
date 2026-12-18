@@ -1,4 +1,4 @@
-import { BikeSpec } from '../types';
+import { BikeLivery, BikeSpec } from '../types';
 
 // Conversion: 1 world m/s ≈ 1.95 arcade MPH feel (so 75 m/s feels blisteringly fast at ~146 MPH)
 export const MPS_TO_MPH = 1.95;
@@ -110,3 +110,96 @@ export const BIKE_CATALOG: BikeSpec[] = [
     emissiveAccent: 0xff2a85
   }
 ];
+
+export const LIVERY_CATALOG: BikeLivery[] = [
+  {
+    id: 'factory',
+    name: 'FACTORY',
+    swatch: 'linear-gradient(135deg, #e53935, #ffd54f)'
+  },
+  {
+    id: 'stealth',
+    name: 'CARBON',
+    swatch: 'linear-gradient(135deg, #11151f, #ff1744)',
+    bodyColor: 0x14171f,
+    accentColor: 0xff1744,
+    rimColor: 0xff1744,
+    jacketColor: 0x12151d,
+    helmetColor: 0x1b202c,
+    emissiveAccent: 0xff1744,
+    metalnessOverride: 0.62,
+    roughnessOverride: 0.42,
+    clearcoatOverride: 0.25
+  },
+  {
+    id: 'gulf',
+    name: 'GULF',
+    swatch: 'linear-gradient(135deg, #42b4e6, #ff6b00)',
+    bodyColor: 0x42b4e6,
+    accentColor: 0xff6b00,
+    rimColor: 0xff6b00,
+    jacketColor: 0x1e4e6e,
+    helmetColor: 0xf4f7fb,
+    emissiveAccent: 0xff6b00,
+    metalnessOverride: 0.36,
+    roughnessOverride: 0.14,
+    clearcoatOverride: 1.0
+  },
+  {
+    id: 'miami',
+    name: 'MIAMI',
+    swatch: 'linear-gradient(135deg, #ff2a85, #00f0ff)',
+    bodyColor: 0xeef3fa,
+    accentColor: 0xff2a85,
+    rimColor: 0x00f0ff,
+    jacketColor: 0x1c1438,
+    helmetColor: 0xffffff,
+    emissiveAccent: 0xff2a85,
+    metalnessOverride: 0.35,
+    roughnessOverride: 0.12,
+    clearcoatOverride: 1.0
+  },
+  {
+    id: 'gold',
+    name: 'GOLD',
+    swatch: 'linear-gradient(135deg, #f5b82e, #181a20)',
+    bodyColor: 0xf5b82e,
+    accentColor: 0x12141a,
+    rimColor: 0xffd54f,
+    jacketColor: 0x16181f,
+    helmetColor: 0xf5b82e,
+    emissiveAccent: 0xffb300,
+    metalnessOverride: 0.88,
+    roughnessOverride: 0.14,
+    clearcoatOverride: 1.0
+  },
+  {
+    id: 'chrome',
+    name: 'CHROME',
+    swatch: 'linear-gradient(135deg, #e2e8f0, #00e5ff)',
+    bodyColor: 0xdce4ee,
+    accentColor: 0x00e5ff,
+    rimColor: 0x00e5ff,
+    jacketColor: 0x192334,
+    helmetColor: 0xe2e8f0,
+    emissiveAccent: 0x00e5ff,
+    metalnessOverride: 0.96,
+    roughnessOverride: 0.08,
+    clearcoatOverride: 1.0
+  }
+];
+
+export function resolveBikeLivery(spec: BikeSpec, liveryId?: string) {
+  const liv = LIVERY_CATALOG.find((l) => l.id === liveryId) || LIVERY_CATALOG[0];
+  return {
+    bodyColor: liv.bodyColor ?? spec.bodyColor,
+    accentColor: liv.accentColor ?? spec.accentColor,
+    rimColor: liv.rimColor ?? spec.rimColor,
+    jacketColor: liv.jacketColor ?? spec.jacketColor,
+    helmetColor: liv.helmetColor ?? spec.helmetColor,
+    emissiveAccent: liv.emissiveAccent ?? spec.emissiveAccent,
+    metalnessOverride: liv.metalnessOverride,
+    roughnessOverride: liv.roughnessOverride,
+    clearcoatOverride: liv.clearcoatOverride
+  };
+}

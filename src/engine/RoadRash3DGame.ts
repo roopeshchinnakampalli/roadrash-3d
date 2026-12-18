@@ -15,7 +15,7 @@ import {
   StageConfig,
   WeaponType
 } from '../types';
-import { BIKE_CATALOG, MPS_TO_MPH } from '../data/bikes';
+import { BIKE_CATALOG, MPS_TO_MPH, resolveBikeLivery } from '../data/bikes';
 import { STAGES } from '../data/stages';
 import { CareerManager } from './CareerManager';
 import { InputManager } from './InputManager';
@@ -24,6 +24,8 @@ import { TextureFactory } from './Textures';
 import { OFFROAD_MAX_LATERAL, PLAYABLE_HALF_WIDTH, TrackSpline } from './TrackSpline';
 import { BikeRig, VehicleBuilder } from './VehicleBuilder';
 import { ParticleSystem } from './ParticleSystem';
+import { WeatherSystem } from './WeatherSystem';
+import { TrailEffects } from './TrailEffects';
 
 interface RivalEntity {
   name: string;
@@ -121,20 +123,25 @@ export class RoadRash3DGame {
   private hemiLight: THREE.HemisphereLight;
   private ambientLight: THREE.AmbientLight;
   private skySphere: THREE.Mesh;
-  private sunOrb: THREE.Mesh;
+  private sunOrb: THREE.Sprite;
 
-  // World & Garage scenes
+  // World, Weather, Trails & Garage scenes
   private track: TrackSpline | null = null;
   private dynamicGroup: THREE.Group = new THREE.Group();
   private particles: ParticleSystem;
+  private weather: WeatherSystem;
+  private trails: TrailEffects;
 
-  // Dedicated 3D Bike Shop Showroom Turntable!
+  // Dedicated 3D Bike Shop Showroom Turntable (with 360° pointer orbit!)
   private garageScene: THREE.Scene;
   private garageCamera: THREE.PerspectiveCamera;
   private garageTurntable: THREE.Group;
   private garageBikeRig: BikeRig | null = null;
   private garageRenderPass: RenderPass;
   private raceRenderPass: RenderPass;
+  private garageDragging = false;
+  private garageLastPointerX = 0;
+  private garageIdleTimer = 0;
 
   // Game state
   public mode: GameMode = 'TITLE';
@@ -157,6 +164,9 @@ export class RoadRash3DGame {
   private pAccelMult: number = 1;
   private pHandlingMult: number = 1;
   private pLean: number = 0;
+  private pPitch: number = 0;
+  private pHitFlash: number = 0;
+  private pKoFlash: number = 0;
   private pStamina: number = 100;
   private pBikeHealth: number = 100;
   private pMaxBikeHealth: number = 100;
@@ -249,14 +259,25 @@ export class RoadRash3DGame {
     this.skySphere = new THREE.Mesh(skyGeo, skyMat);
     this.scene.add(this.skySphere);
 
-    const sunGeo = new THREE.SphereGeometry(32, 16, 16);
-    const sunMat = new THREE.MeshBasicMaterial({ color: 0xfff5c0, fog: false });
-    this.sunOrb = new THREE.Mesh(sunGeo, sunMat);
+    // Cinematic Solar Corona & Atmospheric Halo Sprite (replaces flat geometric sun sphere!)
+    const sunSpriteMat = new THREE.SpriteMaterial({
+      map: TextureFactory.createSunHaloTexture(false, 0xffe0a6),
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false
+    });
+    this.sunOrb = new THREE.Sprite(sunSpriteMat);
+    this.sunOrb.scale.set(220, 220, 1);
     this.scene.add(this.sunOrb);
 
-    // Particles + Dynamic Entity Root
+    // Particles + Biome Weather + 3D Skid Marks / Light Ribbons + Dynamic Entity Root
     this.particles = new ParticleSystem();
+    this.weather = new WeatherSystem();
+    this.trails = new TrailEffects();
     this.scene.add(this.particles.points);
+    this.scene.add(this.weather.group);
+    this.scene.add(this.trails.group);
     this.scene.add(this.dynamicGroup);
 
     // 3. Dedicated 3D Bike Shop Showroom Scene (with real studio PMREM reflections!)
@@ -288,6 +309,39 @@ export class RoadRash3DGame {
     this.composer.addPass(outputPass);
 
     window.addEventListener('resize', this.handleResize);
+
+    // Interactive 360° mouse drag-to-orbit inside the 3D Bike Showroom
+    window.addEventListener('pointerdown', (e) => {
+      if (this.mode !== 'GARAGE') return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('.garage-panel, .career-bar')) return;
+      this.garageDragging = true;
+      this.garageLastPointerX = e.clientX;
+      this.garageIdleTimer = 3.0;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!this.garageDragging || this.mode !== 'GARAGE') return;
+      const dx = e.clientX - this.garageLastPointerX;
+      this.garageLastPointerX = e.clientX;
+      this.garageTurntable.rotation.y += dx * 0.012;
+      this.garageIdleTimer = 3.0;
+    });
+    window.addEventListener('pointerup', () => {
+      this.garageDragging = false;
+    });
+
+    // Reliable instant pause toggle even at low FPS (never dropped by frame queue)
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      const k = e.key.toLowerCase();
+      if (k === 'p' || e.key === 'Escape') {
+        if (this.mode === 'RACING') {
+          this.setMode('PAUSED');
+        } else if (this.mode === 'PAUSED') {
+          this.resumeRace();
+        }
+      }
+    });
 
     // Load initial Title stage attract scene
     this.loadStage(0, true);
@@ -374,6 +428,13 @@ export class RoadRash3DGame {
     this.audio.playClick();
   }
 
+  public selectGarageLivery(liveryId: string) {
+    const spec = BIKE_CATALOG[this.selectedGarageBikeIndex] || BIKE_CATALOG[0];
+    this.career.setBikeLiveryId(spec.id, liveryId);
+    this.showGarageBike(this.selectedGarageBikeIndex);
+    this.audio.playClick();
+  }
+
   public buyOrEquipSelectedGarageBike(): { ok: boolean; action: string; message: string } {
     this.audio.unlock();
     const spec = BIKE_CATALOG[this.selectedGarageBikeIndex];
@@ -399,14 +460,9 @@ export class RoadRash3DGame {
       this.garageBikeRig = null;
     }
     const spec = BIKE_CATALOG[index] || BIKE_CATALOG[0];
-    this.garageBikeRig = VehicleBuilder.buildSuperbike({
-      bodyColor: spec.bodyColor,
-      accentColor: spec.accentColor,
-      rimColor: spec.rimColor,
-      jacketColor: spec.jacketColor,
-      helmetColor: spec.helmetColor,
-      emissiveAccent: spec.emissiveAccent
-    });
+    const liveryId = this.career.getBikeLiveryId(spec.id);
+    const visuals = resolveBikeLivery(spec, liveryId);
+    this.garageBikeRig = VehicleBuilder.buildSuperbike(visuals);
     this.garageBikeRig.root.position.set(0, 0.24, 0);
     this.garageTurntable.add(this.garageBikeRig.root);
   }
@@ -441,11 +497,13 @@ export class RoadRash3DGame {
       this.track.dispose();
     }
     this.clearDynamicEntities();
+    this.trails.reset();
 
     this.track = new TrackSpline(stage);
     this.scene.add(this.track.worldGroup);
+    this.weather.setBiome(stage.biome);
 
-    // Configure atmosphere, sky dome, fog, and lighting for this biome
+    // Configure atmosphere, sky dome, fog, solar corona, and lighting for this biome
     const p = stage.palette;
     this.scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity);
     this.scene.environmentIntensity = p.isNight ? 0.45 : 0.78;
@@ -462,8 +520,12 @@ export class RoadRash3DGame {
     skyMat.map = TextureFactory.createSkyTexture(stage);
     skyMat.needsUpdate = true;
 
-    (this.sunOrb.material as THREE.MeshBasicMaterial).color.setHex(p.isNight ? 0xbad6ff : p.sunColor);
-    this.sunOrb.scale.setScalar(p.isNight ? 0.55 : 1.0);
+    const sunMat = this.sunOrb.material as THREE.SpriteMaterial;
+    if (sunMat.map) sunMat.map.dispose();
+    sunMat.map = TextureFactory.createSunHaloTexture(p.isNight, p.sunColor);
+    sunMat.needsUpdate = true;
+    const sunSize = p.isNight ? 130 : 250;
+    this.sunOrb.scale.set(sunSize, sunSize, 1);
 
     this.pS = 18;
     this.spawnTraffic(stage);
@@ -475,7 +537,6 @@ export class RoadRash3DGame {
 
   public startRace() {
     this.audio.unlock();
-    const stage = STAGES[this.selectedStageIndex];
     this.loadStage(this.selectedStageIndex, false);
 
     this.raceTime = 0;
@@ -486,6 +547,9 @@ export class RoadRash3DGame {
     this.activeTarget = null;
     this.targetTimer = 0;
     this.lastPayout = null;
+    this.pPitch = 0;
+    this.pHitFlash = 0;
+    this.pKoFlash = 0;
 
     // Snap camera immediately behind starting grid
     const startSample = this.track!.sampleAt(this.pS);
@@ -524,6 +588,7 @@ export class RoadRash3DGame {
     this.pAccelMult = bike.accelMult;
     this.pHandlingMult = bike.handlingMult;
     this.pLean = 0;
+    this.pPitch = 0;
     this.pStamina = 100;
     this.pMaxBikeHealth = bike.maxArmor;
     this.pBikeHealth = bike.maxArmor;
@@ -543,13 +608,10 @@ export class RoadRash3DGame {
     this.pTopSpeedMph = 0;
     this.pKnockdowns = 0;
 
+    const liveryId = this.career.getBikeLiveryId(bike.id);
+    const visuals = resolveBikeLivery(bike, liveryId);
     this.playerRig = VehicleBuilder.buildSuperbike({
-      bodyColor: bike.bodyColor,
-      accentColor: bike.accentColor,
-      rimColor: bike.rimColor,
-      jacketColor: bike.jacketColor,
-      helmetColor: bike.helmetColor,
-      emissiveAccent: bike.emissiveAccent,
+      ...visuals,
       isPlayer: true
     });
     if (this.playerRig.headlight) {
@@ -683,13 +745,19 @@ export class RoadRash3DGame {
       this.audio.toggleMute();
     }
 
-    // 1. 3D GARAGE SHOWROOM MODE
+    // 1. 3D GARAGE SHOWROOM MODE (supports live 360° mouse drag-orbit + smooth auto-spin!)
     if (this.mode === 'GARAGE') {
-      this.garageTurntable.rotation.y += dt * 0.48;
+      if (!this.garageDragging) {
+        if (this.garageIdleTimer > 0) {
+          this.garageIdleTimer = Math.max(0, this.garageIdleTimer - dt);
+        } else {
+          this.garageTurntable.rotation.y += dt * 0.42;
+        }
+      }
       this.garageCamera.position.set(
-        Math.sin(this.animTime * 0.16) * 0.65 + 2.4,
-        2.1,
-        Math.cos(this.animTime * 0.16) * 0.5 + 4.35
+        Math.sin(this.animTime * 0.14) * 0.45 + 2.4,
+        2.05,
+        Math.cos(this.animTime * 0.14) * 0.35 + 4.35
       );
       // Offset lookAt slightly right (+X) so bike sits cleanly centered in the left 60% of the screen
       this.garageCamera.lookAt(1.05, 1.02, 0);
@@ -698,6 +766,7 @@ export class RoadRash3DGame {
           dt,
           speedMps: 8,
           lean: 0,
+          pitch: 0,
           braking: false,
           nitroActive: BIKE_CATALOG[this.selectedGarageBikeIndex]?.nitroCharges >= 3,
           attackType: 'none',
@@ -717,6 +786,7 @@ export class RoadRash3DGame {
     // 2. TITLE ATTRACT FLYOVER MODE
     if (this.mode === 'TITLE') {
       if (this.track) {
+        this.track.update(dt);
         this.pS = (this.pS + 46 * dt) % (this.track.finishS - 260);
         const sample = this.track.sampleAt(this.pS);
         const lookSample = this.track.sampleAt(this.pS + 44);
@@ -728,6 +798,7 @@ export class RoadRash3DGame {
           .addScaledVector(sample.up, 5.2);
         this.camera.lookAt(lookSample.pos.clone().add(new THREE.Vector3(0, 1.5, 0)));
         this.updateSkyAndSun(this.camera.position);
+        this.weather.update(dt, this.camera.position, sample.tangent, 46);
 
         for (const car of this.traffic) {
           car.s += car.speed * dt;
@@ -741,16 +812,9 @@ export class RoadRash3DGame {
       return;
     }
 
-    // 3. PAUSE TOGGLE
-    if (this.mode === 'RACING' && this.input.isPausePressed()) {
-      this.setMode('PAUSED');
-      this.audio.updateContinuous(dt, false, 0, 1, 0, false, false, 0, 0);
-      this.input.endFrame();
-      return;
-    }
+    // 3. PAUSE MENU (keyboard P/Escape handled immediately by keydown listener; keep R/T shortcuts + gamepad)
     if (this.mode === 'PAUSED') {
-      if (this.input.isPausePressed()) this.resumeRace();
-      else if (this.input.wasJustPressed('r')) this.startRace();
+      if (this.input.wasJustPressed('r')) this.startRace();
       else if (this.input.wasJustPressed('t')) this.returnToTitle();
       this.audio.updateContinuous(dt, false, 0, 1, 0, false, false, 0, 0);
       this.input.endFrame();
@@ -767,6 +831,7 @@ export class RoadRash3DGame {
         this.returnToTitle();
       }
       if (this.mode === 'FINISHED' && this.track && this.playerRig) {
+        this.track.update(dt);
         this.pSpeed = Math.max(0, this.pSpeed - dt * 24);
         this.pS = Math.min(this.track.totalLength - 40, this.pS + this.pSpeed * dt);
         this.placeOnSpline(this.playerRig.root, this.pS, this.pLateral, 0, false);
@@ -805,6 +870,11 @@ export class RoadRash3DGame {
         this.audio.playCountdown(true);
         this.callbacks.onCallout('GO!!', 'green');
       }
+      if (this.track) {
+        this.track.update(dt);
+        const s = this.track.sampleAt(this.pS);
+        this.weather.update(dt, s.pos, s.tangent, 2);
+      }
       this.syncAllMeshes(dt, false);
       this.updateRaceCamera(dt);
       this.audio.updateContinuous(dt, true, 0.32, 1, 0.1, false, false, 0, 0);
@@ -814,6 +884,9 @@ export class RoadRash3DGame {
     }
 
     // --- ACTIVE RACING STEP ---
+    this.pHitFlash = Math.max(0, this.pHitFlash - dt * 2.8);
+    this.pKoFlash = Math.max(0, this.pKoFlash - dt * 2.4);
+
     // Dramatic 40ms Hit-Stop freeze on heavy impacts!
     if (this.hitStopTimer > 0) {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
@@ -824,6 +897,7 @@ export class RoadRash3DGame {
     }
 
     this.raceTime += dt;
+    this.track?.update(dt);
     this.updatePlayer(dt);
     this.updateRivals(dt);
     this.updateTraffic(dt);
@@ -831,6 +905,10 @@ export class RoadRash3DGame {
     this.resolveCombatAndCollisions(dt);
     this.syncAllMeshes(dt, true);
     this.particles.update(dt);
+    if (this.track && this.playerRig) {
+      const pSample = this.track.sampleAt(this.pS);
+      this.weather.update(dt, this.playerRig.root.position, pSample.tangent, this.pSpeed);
+    }
     this.updateRaceCamera(dt);
 
     if (this.targetTimer > 0) {
@@ -887,6 +965,7 @@ export class RoadRash3DGame {
     if (this.pCrashed) {
       this.pSpeed = Math.max(0, this.pSpeed - dt * 38);
       this.pS += this.pSpeed * dt;
+      this.pPitch = 0;
       this.pLateral = THREE.MathUtils.clamp(
         this.pLateral + this.pCrashSlideDir * dt * 2.5 * (this.pSpeed / this.pMaxSpeed),
         -OFFROAD_MAX_LATERAL + 1,
@@ -894,7 +973,12 @@ export class RoadRash3DGame {
       );
       this.pCrashTimer -= dt;
       if (this.pSpeed > 5 && this.playerRig) {
+        const s = this.track.sampleAt(this.pS);
         this.particles.emitSparks(this.playerRig.root.position, 2);
+        this.particles.emitSmoke(this.playerRig.root.position, 1);
+        this.trails.stampSkid(this.playerRig.root.position, s.tangent, s.up, 1.8);
+      } else {
+        this.trails.endSkidStroke();
       }
       if (this.pCrashTimer <= 0 && this.pSpeed < 3) {
         this.pCrashed = false;
@@ -903,6 +987,7 @@ export class RoadRash3DGame {
         this.pStamina = Math.max(50, Math.min(100, this.pStamina + 35));
         this.pInvulnTimer = 1.8;
         this.pLean = 0;
+        this.trails.endSkidStroke();
       }
       this.updateGearAndRpm();
       return;
@@ -982,23 +1067,47 @@ export class RoadRash3DGame {
           ? this.pMaxSpeed * 1.07
           : this.pMaxSpeed;
 
-    // Throttle / Brake / Nitro Acceleration
+    // Throttle / Brake / Nitro Acceleration + Dynamic Power Wheelie & Brake Dive Pitch!
     const throttle = this.input.getThrottle();
     const brake = this.input.getBrake();
+    let targetPitch = 0;
+
     if (this.pNitroTimer > 0) {
       if (this.pSpeed < cap) {
         this.pSpeed = Math.min(cap, this.pSpeed + dt * 44 * this.pAccelMult);
       }
+      // Dramatic power wheelie on Nitro launch!
+      targetPitch = this.pNitroTimer > 1.55 ? 0.27 : 0.14;
     } else if (throttle > 0.05) {
       if (this.pSpeed < cap) {
         const torque = 1.25 - speedRatio * 0.55;
         const draftBonus = this.pDrafting ? 1.18 : 1.0;
         this.pSpeed = Math.min(cap, this.pSpeed + dt * 26 * this.pAccelMult * torque * draftBonus * throttle);
       }
+      // Punchy launch wheelie in 1st/2nd gear!
+      if (this.pSpeed > 3 && this.pSpeed < 30 && !this.pAirborne) {
+        targetPitch = 0.2 * (1 - this.pSpeed / 32);
+      }
     } else if (brake > 0.05) {
       this.pSpeed -= dt * 48 * this.pHandlingMult * brake;
+      if (this.pSpeed > 8) targetPitch = -0.11 * brake;
     } else {
       this.pSpeed -= dt * 9.5;
+    }
+
+    if (this.pAirborne) {
+      targetPitch = THREE.MathUtils.clamp(this.pVy * 0.028, -0.18, 0.28);
+    }
+    this.pPitch = THREE.MathUtils.lerp(this.pPitch, targetPitch, dt * 8);
+
+    // Live 3D Tire Skid Marks & Burnout Smoke (heavy braking or hard cornering!)
+    const hardBrake = brake > 0.25 && this.pSpeed > 16 && !this.pAirborne;
+    const hardCarve = Math.abs(this.pLean) > 0.78 && this.pSpeed > 44 && !this.pAirborne;
+    if ((hardBrake || hardCarve) && this.playerRig) {
+      this.trails.stampSkid(this.playerRig.root.position, sample.tangent, sample.up, hardBrake ? 1.35 : 0.95);
+      if (hardBrake) this.particles.emitSmoke(this.playerRig.root.position, 2);
+    } else {
+      this.trails.endSkidStroke();
     }
 
     // Centrifugal curve pull
@@ -1379,6 +1488,7 @@ export class RoadRash3DGame {
             r.crashed = true;
             r.crashTimer = 3.0;
             this.pKnockdowns++;
+            this.pKoFlash = 1.0;
             this.callbacks.onCallout(`${r.name} WIPED OUT!`, 'green');
           } else if (!stole) {
             const word =
@@ -1403,6 +1513,7 @@ export class RoadRash3DGame {
         this.pStamina = Math.max(0, this.pStamina - dmg);
         this.pLateral += pushDir * 1.4;
         this.cameraShake = Math.max(this.cameraShake, 0.42);
+        this.pHitFlash = 0.9;
         this.audio.playHit(r.weapon !== 'none', -pushDir * 0.5);
         this.input.rumble(0.75, 160);
         if (this.playerRig) this.particles.emitSparks(this.playerRig.root.position.clone().add(new THREE.Vector3(0, 1, 0)), 18);
@@ -1461,6 +1572,7 @@ export class RoadRash3DGame {
           cop.crashTimer = 4.2;
           cop.sirenActive = false;
           this.pKnockdowns++;
+          this.pKoFlash = 1.0;
           this.callbacks.onCallout(`OFFICER ${cop.name} DOWN!`, 'green');
         } else {
           this.callbacks.onCallout('SMACK!', 'gold');
@@ -1473,6 +1585,7 @@ export class RoadRash3DGame {
         const pushDir = this.pLateral >= cop.lateral ? 1 : -1;
         this.pStamina = Math.max(0, this.pStamina - 20);
         this.pLateral += pushDir * 1.6;
+        this.pHitFlash = 1.0;
         this.audio.playHit(true, -pushDir * 0.5);
         this.cameraShake = 0.45;
         if (this.pStamina <= 0) {
@@ -1487,6 +1600,7 @@ export class RoadRash3DGame {
     if (!this.pCrashed && this.pInvulnTimer <= 0 && this.pHeight < 1.9) {
       for (const car of this.traffic) {
         if (Math.abs(car.s - this.pS) < 3.4 && Math.abs(car.lateral - this.pLateral) < 1.65) {
+          this.pHitFlash = 1.0;
           this.triggerPlayerCrash(
             car.oncoming ? 28 : 18,
             car.oncoming ? 26 : 16,
@@ -1524,6 +1638,7 @@ export class RoadRash3DGame {
         dt,
         speedMps: this.pSpeed,
         lean: this.pLean,
+        pitch: this.pPitch,
         braking: activeRacing && this.input.getBrake() > 0.1,
         nitroActive: this.pNitroTimer > 0,
         attackType: this.pAttackType,
@@ -1534,6 +1649,26 @@ export class RoadRash3DGame {
         crashTime: this.pCrashTimer,
         animTime: this.animTime
       });
+
+      // Stream Akira/Neon glowing light ribbons from exhaust/tail anchors during Nitro, Drafting, or Midnight Wet!
+      const isNight = this.track.stage.palette.isNight;
+      const showRibbons =
+        activeRacing &&
+        !this.pCrashed &&
+        (this.pNitroTimer > 0 || this.pDrafting || (isNight && this.pSpeed > 42));
+      if (showRibbons) {
+        this.playerRig.root.updateMatrixWorld(true);
+        const lPos = new THREE.Vector3();
+        const rPos = new THREE.Vector3();
+        this.playerRig.leftTailAnchor.getWorldPosition(lPos);
+        this.playerRig.rightTailAnchor.getWorldPosition(rPos);
+        const sample = this.track.sampleAt(this.pS);
+        const ribbonColor =
+          this.pNitroTimer > 0 ? 0x00e5ff : this.pDrafting ? 0xffd54f : 0xff2a85;
+        this.trails.updateLightRibbons(true, lPos, rPos, sample.up, ribbonColor);
+      } else {
+        this.trails.updateLightRibbons(false, new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(0, 1, 0), 0);
+      }
     }
 
     for (const r of this.rivals) {
@@ -1583,11 +1718,11 @@ export class RoadRash3DGame {
   private updateRaceCamera(dt: number) {
     if (!this.track) return;
     const sample = this.track.sampleAt(this.pS);
-    const speedRatio = Math.min(1.2, this.pSpeed / this.pMaxSpeed);
+    const speedRatio = Math.min(1.15, this.pSpeed / this.pMaxSpeed);
 
-    // Dynamic Speed FOV Warp (62° -> 84° on Nitro!)
-    const baseFov = this.cameraMode === 'COCKPIT' ? 74 : this.cameraMode === 'ACTION' ? 68 : 63;
-    const targetFov = baseFov + speedRatio * 14 + (this.pNitroTimer > 0 ? 9 : 0);
+    // Dynamic Speed FOV Warp (62° -> 80° on Nitro — heroic bike framing without shrinking too far!)
+    const baseFov = this.cameraMode === 'COCKPIT' ? 74 : this.cameraMode === 'ACTION' ? 67 : 62;
+    const targetFov = baseFov + speedRatio * 12 + (this.pNitroTimer > 0 ? 6 : 0);
     this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, dt * 6);
     this.camera.updateProjectionMatrix();
 
@@ -1623,27 +1758,27 @@ export class RoadRash3DGame {
     } else if (this.cameraMode === 'ACTION') {
       desiredPos = bikePos
         .clone()
-        .addScaledVector(sample.tangent, -4.6)
-        .addScaledVector(sample.up, 2.05)
+        .addScaledVector(sample.tangent, -4.4)
+        .addScaledVector(sample.up, 1.98)
         .addScaledVector(sample.right, -this.pLean * 0.45);
       desiredLook = bikePos
         .clone()
         .addScaledVector(sample.tangent, 22)
         .addScaledVector(sample.up, 1.25);
     } else {
-      // Classic Dynamic Chase Cam
+      // Heroic Dynamic Chase Cam (tight, cinematic superbike framing even at 200 MPH!)
       desiredPos = bikePos
         .clone()
-        .addScaledVector(sample.tangent, -6.4 - speedRatio * 0.8)
-        .addScaledVector(sample.up, 2.85 + this.pHeight * 0.12)
+        .addScaledVector(sample.tangent, -5.8 - Math.min(0.6, speedRatio * 0.5))
+        .addScaledVector(sample.up, 2.65 + this.pHeight * 0.12)
         .addScaledVector(sample.right, -this.pLean * 0.65);
       desiredLook = bikePos
         .clone()
         .addScaledVector(sample.tangent, 24)
-        .addScaledVector(sample.up, 1.35);
+        .addScaledVector(sample.up, 1.32);
     }
 
-    const smooth = this.cameraMode === 'COCKPIT' ? 28 : 11;
+    const smooth = this.cameraMode === 'COCKPIT' ? 28 : 13;
     this.cameraPosSmooth.lerp(desiredPos, Math.min(1, dt * smooth));
     this.cameraLookSmooth.lerp(desiredLook, Math.min(1, dt * smooth));
 
@@ -1730,6 +1865,9 @@ export class RoadRash3DGame {
       nitroCharges: this.pNitroCharges,
       maxNitroCharges: this.pMaxNitroCharges,
       nitroActive: this.pNitroTimer > 0,
+      wheelieActive: this.pPitch > 0.12 && !this.pAirborne,
+      hitFlash: this.pHitFlash,
+      koFlash: this.pKoFlash,
       weapon: this.pWeapon,
       rank: this.computeRank(),
       totalRacers: this.rivals.length + 1,

@@ -401,4 +401,89 @@ export class TextureFactory {
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
+
+  /**
+   * Cinematic multi-ring solar corona & atmospheric lens halo sprite (replaces flat sun orb!)
+   */
+  public static createSunHaloTexture(isNight: boolean, sunHex: number): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
+    const cx = 256;
+    const cy = 256;
+    const col = new THREE.Color(sunHex);
+    const r = Math.round(col.r * 255);
+    const g = Math.round(col.g * 255);
+    const b = Math.round(col.b * 255);
+
+    // Outer wide atmospheric haze
+    const outer = ctx.createRadialGradient(cx, cy, 8, cx, cy, 248);
+    outer.addColorStop(0, 'rgba(255,255,255,0.98)');
+    outer.addColorStop(0.11, `rgba(255,255,245,0.92)`);
+    outer.addColorStop(0.22, `rgba(${r},${g},${b},0.55)`);
+    outer.addColorStop(0.5, `rgba(${r},${g},${b},0.16)`);
+    outer.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = outer;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle horizontal anamorphic lens streak (classic cinematic racing sunset feel!)
+    if (!isNight) {
+      const streak = ctx.createLinearGradient(16, cy, 496, cy);
+      streak.addColorStop(0, `rgba(${r},${g},${b},0)`);
+      streak.addColorStop(0.32, `rgba(${r},${g},${b},0.12)`);
+      streak.addColorStop(0.5, 'rgba(255,250,235,0.42)');
+      streak.addColorStop(0.68, `rgba(${r},${g},${b},0.12)`);
+      streak.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = streak;
+      ctx.fillRect(16, cy - 9, 480, 18);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  /**
+   * Seamless animated ocean wave & sunlit ripple texture for coastal & midnight bay water
+   */
+  public static createWaterWaveTexture(baseColorHex: number, isNight: boolean): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
+    const base = new THREE.Color(baseColorHex);
+    ctx.fillStyle = `#${base.getHexString()}`;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Soft wave swells & sunlit crests
+    let s = 8821;
+    const rand = () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < 220; i++) {
+      const x = rand() * 512;
+      const y = rand() * 512;
+      const w = 36 + rand() * 90;
+      const h = 4 + rand() * 9;
+      ctx.fillStyle =
+        i % 3 === 0
+          ? isNight
+            ? 'rgba(56, 189, 248, 0.14)'
+            : 'rgba(255, 246, 224, 0.22)'
+          : 'rgba(0, 20, 42, 0.16)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, w * 0.5, h * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(36, 90);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
 }

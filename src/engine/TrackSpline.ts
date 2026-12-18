@@ -33,6 +33,7 @@ export class TrackSpline {
   public readonly worldGroup: THREE.Group = new THREE.Group();
 
   private disposables: Array<{ dispose: () => void }> = [];
+  private waterTex: THREE.CanvasTexture | null = null;
 
   constructor(stage: StageConfig) {
     this.stage = stage;
@@ -48,9 +49,17 @@ export class TrackSpline {
     this.buildCloudDeck();
   }
 
+  public update(dt: number) {
+    if (this.waterTex) {
+      this.waterTex.offset.x += dt * 0.08;
+      this.waterTex.offset.y += dt * 0.04;
+    }
+  }
+
   public dispose() {
     for (const d of this.disposables) d.dispose();
     this.disposables = [];
+    this.waterTex = null;
   }
 
   public sampleAt(s: number): RoadSample {
@@ -446,21 +455,23 @@ export class TrackSpline {
       this.disposables.push(geo);
     }
 
-    // Realistic Reflective Ocean Plane (controlled specular sheen so golden sun never blooms out!)
+    // Realistic Animated Ocean Plane (rippling wave crests with controlled specular sheen!)
     if (p.waterColor !== undefined) {
+      this.waterTex = TextureFactory.createWaterWaveTexture(p.waterColor, p.isNight);
       const waterGeo = new THREE.PlaneGeometry(2000, this.totalLength + 1200);
       const waterMat = new THREE.MeshPhysicalMaterial({
-        color: p.waterColor,
-        roughness: p.isNight ? 0.16 : 0.44,
-        metalness: p.isNight ? 0.4 : 0.16,
-        clearcoat: p.isNight ? 0.75 : 0.24,
-        clearcoatRoughness: 0.36
+        map: this.waterTex,
+        color: 0xffffff,
+        roughness: p.isNight ? 0.2 : 0.48,
+        metalness: p.isNight ? 0.36 : 0.14,
+        clearcoat: p.isNight ? 0.65 : 0.2,
+        clearcoatRoughness: 0.4
       });
       const water = new THREE.Mesh(waterGeo, waterMat);
       water.rotation.x = -Math.PI / 2;
       water.position.set(0, -10.5, -this.totalLength / 2);
       this.worldGroup.add(water);
-      this.disposables.push(waterGeo, waterMat);
+      this.disposables.push(waterGeo, waterMat, this.waterTex);
     }
   }
 

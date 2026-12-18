@@ -79,6 +79,21 @@ export interface StageConfig {
   palette: StagePalette;
 }
 
+export interface BikeLivery {
+  id: string;
+  name: string;
+  swatch: string;
+  bodyColor?: number;
+  accentColor?: number;
+  rimColor?: number;
+  jacketColor?: number;
+  helmetColor?: number;
+  emissiveAccent?: number;
+  metalnessOverride?: number;
+  roughnessOverride?: number;
+  clearcoatOverride?: number;
+}
+
 export interface TrackRecord {
   bestRank: number;
   bestTime: number;
@@ -89,6 +104,7 @@ export interface CareerSave {
   cash: number;
   ownedBikeIds: string[];
   equippedBikeId: string;
+  bikeLiveries: Record<string, string>;
   records: Record<string, TrackRecord>;
   totalWins: number;
   totalKnockdowns: number;
@@ -129,6 +145,9 @@ export interface HUDTelemetry {
   nitroCharges: number;
   maxNitroCharges: number;
   nitroActive: boolean;
+  wheelieActive: boolean;
+  hitFlash: number; // 0..1 crimson damage pulse
+  koFlash: number; // 0..1 gold takedown pulse
   weapon: WeaponType;
   rank: number;
   totalRacers: number;

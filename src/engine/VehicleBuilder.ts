@@ -8,6 +8,9 @@ export interface BikeVisualOptions {
   jacketColor: number;
   helmetColor: number;
   emissiveAccent: number;
+  metalnessOverride?: number;
+  roughnessOverride?: number;
+  clearcoatOverride?: number;
   isPolice?: boolean;
   isPlayer?: boolean;
 }
@@ -28,6 +31,9 @@ export interface BikeRig {
   rightChain: THREE.Object3D;
   nitroFlames: THREE.Group;
   taillightMat: THREE.MeshStandardMaterial;
+  leftTailAnchor: THREE.Object3D;
+  rightTailAnchor: THREE.Object3D;
+  brakeLight?: THREE.PointLight;
   policeLightRed?: THREE.PointLight;
   policeLightBlue?: THREE.PointLight;
   policeBeaconRed?: THREE.MeshStandardMaterial;
@@ -37,6 +43,7 @@ export interface BikeRig {
     dt: number;
     speedMps: number;
     lean: number; // -1..1
+    pitch?: number; // positive = wheelie nose-up, negative = brake dive
     braking: boolean;
     nitroActive: boolean;
     attackType: 'none' | 'punch' | 'kick';
@@ -270,13 +277,13 @@ export class VehicleBuilder {
     const leanGroup = new THREE.Group();
     root.add(leanGroup);
 
-    // High-gloss automotive clearcoat PBR paint!
+    // High-gloss automotive clearcoat PBR paint (with per-livery finish support!)
     const bodyMat = new THREE.MeshPhysicalMaterial({
       color: opts.bodyColor,
-      metalness: 0.44,
-      roughness: 0.16,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06
+      metalness: opts.metalnessOverride ?? 0.44,
+      roughness: opts.roughnessOverride ?? 0.16,
+      clearcoat: opts.clearcoatOverride ?? 1.0,
+      clearcoatRoughness: (opts.clearcoatOverride ?? 1.0) < 0.4 ? 0.35 : 0.06
     });
     const accentMat = new THREE.MeshPhysicalMaterial({
       color: opts.accentColor,
@@ -776,6 +783,21 @@ export class VehicleBuilder {
     const leftLegPivot = makeLeg(-1);
     const rightLegPivot = makeLeg(1);
 
+    // Exhaust / Taillight motion ribbon anchors
+    const leftTailAnchor = new THREE.Object3D();
+    leftTailAnchor.position.set(-0.24, 0.72, 1.16);
+    const rightTailAnchor = new THREE.Object3D();
+    rightTailAnchor.position.set(0.24, 0.72, 1.16);
+    leanGroup.add(leftTailAnchor, rightTailAnchor);
+
+    // Dynamic road glow behind player superbike (crimson brake light / electric cyan Nitro pool!)
+    let brakeLight: THREE.PointLight | undefined;
+    if (opts.isPlayer) {
+      brakeLight = new THREE.PointLight(0xff1744, 0.8, 12, 1.8);
+      brakeLight.position.set(0, 0.72, 1.35);
+      leanGroup.add(brakeLight);
+    }
+
     const rig: BikeRig = {
       root,
       leanGroup,
@@ -792,6 +814,9 @@ export class VehicleBuilder {
       rightChain: rightArm.chain,
       nitroFlames,
       taillightMat,
+      leftTailAnchor,
+      rightTailAnchor,
+      brakeLight,
       policeLightRed,
       policeLightBlue,
       policeBeaconRed,
@@ -802,7 +827,20 @@ export class VehicleBuilder {
         frontWheel.rotation.x -= wheelSpin;
         rearWheel.rotation.x -= wheelSpin;
 
-        taillightMat.emissiveIntensity = p.braking ? 5.0 : 1.9;
+        taillightMat.emissiveIntensity = p.braking ? 5.2 : 2.1;
+
+        if (brakeLight) {
+          if (p.nitroActive && !p.crashed) {
+            brakeLight.color.setHex(0x00e5ff);
+            brakeLight.intensity = 10 + Math.sin(p.animTime * 45) * 3;
+          } else if (p.braking && !p.crashed) {
+            brakeLight.color.setHex(0xff1744);
+            brakeLight.intensity = 9.5;
+          } else {
+            brakeLight.color.setHex(0xff1744);
+            brakeLight.intensity = 1.4;
+          }
+        }
 
         nitroFlames.visible = p.nitroActive && !p.crashed;
         if (nitroFlames.visible) {
@@ -827,16 +865,21 @@ export class VehicleBuilder {
 
         if (p.crashed) {
           leanGroup.rotation.z = THREE.MathUtils.lerp(leanGroup.rotation.z, Math.PI * 0.46, p.dt * 7);
+          leanGroup.rotation.x = THREE.MathUtils.lerp(leanGroup.rotation.x, 0, p.dt * 7);
           leanGroup.position.y = THREE.MathUtils.lerp(leanGroup.position.y, -0.22, p.dt * 7);
           torsoPivot.rotation.x = Math.sin(p.crashTime * 10) * 0.8;
           torsoPivot.rotation.z = Math.cos(p.crashTime * 8) * 0.9;
           return;
         }
 
-        leanGroup.position.y = Math.sin(p.animTime * 28) * 0.01 * Math.min(1, p.speedMps / 60);
+        const targetPitch = p.pitch ?? 0;
+        leanGroup.rotation.x = THREE.MathUtils.lerp(leanGroup.rotation.x, targetPitch, p.dt * 9);
+        const wheelieLift = Math.max(0, leanGroup.rotation.x) * 0.48;
+        leanGroup.position.y =
+          wheelieLift + Math.sin(p.animTime * 28) * 0.01 * Math.min(1, p.speedMps / 60);
         leanGroup.rotation.z = THREE.MathUtils.lerp(leanGroup.rotation.z, -p.lean * 0.48, p.dt * 12);
 
-        const tuck = 0.36 + Math.min(1, p.speedMps / 80) * 0.32;
+        const tuck = 0.36 + Math.min(1, p.speedMps / 80) * 0.32 - Math.max(0, leanGroup.rotation.x) * 0.45;
         torsoPivot.rotation.x = THREE.MathUtils.lerp(torsoPivot.rotation.x, -tuck, p.dt * 10);
         torsoPivot.rotation.z = THREE.MathUtils.lerp(torsoPivot.rotation.z, -p.lean * 0.18, p.dt * 10);
 

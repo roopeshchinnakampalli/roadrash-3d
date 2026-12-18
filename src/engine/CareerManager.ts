@@ -15,6 +15,7 @@ export class CareerManager {
       cash: 600,
       ownedBikeIds: ['shuriken-400'],
       equippedBikeId: 'shuriken-400',
+      bikeLiveries: {},
       records: {},
       totalWins: 0,
       totalKnockdowns: 0
@@ -42,6 +43,8 @@ export class CareerManager {
             : def.cash,
         ownedBikeIds: owned,
         equippedBikeId: equipped,
+        bikeLiveries:
+          parsed.bikeLiveries && typeof parsed.bikeLiveries === 'object' ? parsed.bikeLiveries : {},
         records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
         totalWins: typeof parsed.totalWins === 'number' ? parsed.totalWins : 0,
         totalKnockdowns: typeof parsed.totalKnockdowns === 'number' ? parsed.totalKnockdowns : 0
@@ -66,6 +69,15 @@ export class CareerManager {
 
   public getEquippedBike(): BikeSpec {
     return BIKE_CATALOG.find((b) => b.id === this.data.equippedBikeId) || BIKE_CATALOG[0];
+  }
+
+  public getBikeLiveryId(bikeId: string): string {
+    return this.data.bikeLiveries[bikeId] || 'factory';
+  }
+
+  public setBikeLiveryId(bikeId: string, liveryId: string) {
+    this.data.bikeLiveries[bikeId] = liveryId;
+    this.save();
   }
 
   public isOwned(bikeId: string): boolean {

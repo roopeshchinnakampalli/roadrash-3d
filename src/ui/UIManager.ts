@@ -1,4 +1,4 @@
-import { BIKE_CATALOG } from '../data/bikes';
+import { BIKE_CATALOG, LIVERY_CATALOG } from '../data/bikes';
 import { STAGES } from '../data/stages';
 import { RoadRash3DGame } from '../engine/RoadRash3DGame';
 import { GameMode, HUDTelemetry } from '../types';
@@ -16,11 +16,74 @@ export class UIManager {
   private endOverlay = document.getElementById('end-overlay')!;
   private calloutLayer = document.getElementById('callout-layer')!;
   private nitroVignette = document.getElementById('nitro-vignette')!;
+  private combatFlash = document.getElementById('combat-flash')!;
+  private speedCanvas = document.getElementById('speed-lines-canvas') as HTMLCanvasElement;
+  private speedCtx: CanvasRenderingContext2D;
+  private speedPhase = 0;
 
   constructor(game: RoadRash3DGame) {
     this.game = game;
+    this.speedCtx = this.speedCanvas.getContext('2d')!;
+    this.resizeSpeedCanvas();
+    window.addEventListener('resize', () => this.resizeSpeedCanvas());
     this.bindEvents();
     this.renderTitleUI();
+  }
+
+  private resizeSpeedCanvas() {
+    this.speedCanvas.width = Math.max(1, window.innerWidth);
+    this.speedCanvas.height = Math.max(1, window.innerHeight);
+  }
+
+  private renderSpeedLines(t: HUDTelemetry) {
+    const w = this.speedCanvas.width;
+    const h = this.speedCanvas.height;
+    const ctx = this.speedCtx;
+    ctx.clearRect(0, 0, w, h);
+
+    if (t.mode !== 'RACING') return;
+    const intensity = Math.max(
+      0,
+      Math.min(1, (t.speedMph - 108) / 72 + (t.nitroActive ? 0.55 : 0) + (t.drafting ? 0.25 : 0))
+    );
+    if (intensity <= 0.02) return;
+
+    this.speedPhase += 0.35 + intensity * 0.4;
+    const cx = w * 0.5;
+    const cy = h * 0.46;
+    const maxR = Math.hypot(cx, cy) * 1.05;
+    const lineCount = Math.floor(18 + intensity * 34);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < lineCount; i++) {
+      const seed = i * 2.39996 + Math.floor(this.speedPhase * 0.65) * 0.41;
+      const angle = (seed % (Math.PI * 2));
+      const jitter = ((Math.sin(seed * 7.13) + 1) * 0.5);
+      const innerR = maxR * (0.56 + jitter * 0.18 - (t.nitroActive ? 0.06 : 0));
+      const len = maxR * (0.14 + intensity * 0.22 + jitter * 0.08);
+      const outerR = innerR + len;
+
+      const x0 = cx + Math.cos(angle) * innerR;
+      const y0 = cy + Math.sin(angle) * innerR * 0.72;
+      const x1 = cx + Math.cos(angle) * outerR;
+      const y1 = cy + Math.sin(angle) * outerR * 0.72;
+
+      const alpha = (0.1 + intensity * 0.34) * (0.45 + jitter * 0.55);
+      ctx.strokeStyle = t.nitroActive
+        ? i % 3 === 0
+          ? `rgba(0, 229, 255, ${alpha})`
+          : `rgba(255, 255, 255, ${alpha * 0.9})`
+        : t.drafting
+          ? `rgba(255, 213, 79, ${alpha})`
+          : `rgba(255, 255, 255, ${alpha * 0.75})`;
+      ctx.lineWidth = t.nitroActive ? 1.8 + jitter * 1.6 : 1.1 + jitter * 1.1;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private bindEvents() {
@@ -108,6 +171,10 @@ export class UIManager {
     this.pauseOverlay.classList.toggle('hidden', mode !== 'PAUSED');
     this.endOverlay.classList.toggle('hidden', !(mode === 'FINISHED' || mode === 'BUSTED' || mode === 'WRECKED'));
     this.nitroVignette.classList.remove('active');
+    this.combatFlash.style.opacity = '0';
+    if (mode !== 'RACING') {
+      this.speedCtx.clearRect(0, 0, this.speedCanvas.width, this.speedCanvas.height);
+    }
 
     if (mode === 'TITLE') this.renderTitleUI();
     if (mode === 'GARAGE') this.renderGarageUI();
@@ -203,6 +270,32 @@ export class UIManager {
       tabs.appendChild(btn);
     });
 
+    // Live 6-Finish PBR Paint & Livery Customizer
+    const activeLiveryId = this.game.career.getBikeLiveryId(spec.id);
+    const activeLivery = LIVERY_CATALOG.find((l) => l.id === activeLiveryId) || LIVERY_CATALOG[0];
+    const liveryNameEl = document.getElementById('garage-livery-name');
+    if (liveryNameEl) liveryNameEl.textContent = activeLivery.name;
+
+    const liveryWrap = document.getElementById('garage-liveries');
+    if (liveryWrap) {
+      liveryWrap.innerHTML = '';
+      LIVERY_CATALOG.forEach((liv) => {
+        const sw = document.createElement('button');
+        sw.className = `livery-swatch ${liv.id === activeLiveryId ? 'active' : ''}`;
+        sw.title = liv.name;
+        sw.style.background =
+          liv.id === 'factory'
+            ? `linear-gradient(135deg, #${spec.bodyColor.toString(16).padStart(6, '0')}, #${spec.rimColor.toString(16).padStart(6, '0')})`
+            : liv.swatch;
+        sw.addEventListener('click', () => {
+          this.game.selectGarageLivery(liv.id);
+          this.setGarageToast(`PAINT APPLIED: ${liv.name}`);
+          this.renderGarageUI();
+        });
+        liveryWrap.appendChild(sw);
+      });
+    }
+
     document.getElementById('garage-bike-class')!.textContent = spec.classLabel;
     document.getElementById('garage-bike-name')!.textContent = spec.name;
     document.getElementById('garage-bike-tagline')!.textContent = spec.tagline;
@@ -242,6 +335,21 @@ export class UIManager {
   }
 
   public updateHUD(t: HUDTelemetry) {
+    // High-Speed Radial Motion Streaks & Combat Hit/KO Screen Vignette
+    this.renderSpeedLines(t);
+
+    if (t.hitFlash > 0.02) {
+      this.combatFlash.style.background =
+        'radial-gradient(ellipse at center, transparent 48%, rgba(239, 68, 68, 0.72) 100%)';
+      this.combatFlash.style.opacity = `${Math.min(1, t.hitFlash).toFixed(2)}`;
+    } else if (t.koFlash > 0.02) {
+      this.combatFlash.style.background =
+        'radial-gradient(ellipse at center, transparent 52%, rgba(255, 213, 79, 0.58) 100%)';
+      this.combatFlash.style.opacity = `${Math.min(1, t.koFlash).toFixed(2)}`;
+    } else {
+      this.combatFlash.style.opacity = '0';
+    }
+
     // Countdown lights
     if (t.mode === 'COUNTDOWN') {
       const l1 = document.getElementById('light-1')!;
@@ -308,8 +416,11 @@ export class UIManager {
 
     document.getElementById('police-banner')!.classList.toggle('hidden', !t.policeChasing);
     document.getElementById('draft-badge')!.classList.toggle('hidden', !t.drafting || t.policeChasing);
+    document
+      .getElementById('wheelie-badge')
+      ?.classList.toggle('hidden', !t.wheelieActive || t.policeChasing || t.drafting);
 
-    // Live Rearview Mirrors (dynamically tinted to match active biome sky & ground!)
+    // Live Rearview Mirrors (dynamically tinted to match active biome sky & ground + sculpted silhouettes!)
     const leftBox = document.getElementById('mirror-left-blips')!;
     const rightBox = document.getElementById('mirror-right-blips')!;
     const p = t.stage.palette;
@@ -322,10 +433,10 @@ export class UIManager {
     rightBox.innerHTML = '';
     for (const blip of t.mirrorBlips) {
       const dot = document.createElement('div');
-      dot.className = `m-blip ${blip.isPolice ? 'police' : ''}`;
-      const size = 6 + blip.closeness * 12;
-      dot.style.width = `${blip.isCar ? size * 1.5 : size * 0.9}px`;
-      dot.style.height = `${size}px`;
+      dot.className = `m-blip ${blip.isCar ? 'car' : 'bike'} ${blip.isPolice ? 'police' : ''}`;
+      const size = 8 + blip.closeness * 14;
+      dot.style.width = `${blip.isCar ? size * 1.55 : size * 0.85}px`;
+      dot.style.height = `${blip.isCar ? size * 0.85 : size * 1.1}px`;
       dot.style.left = `${50 + blip.xNorm * 38}%`;
       dot.style.top = `${48 + blip.closeness * 44}%`;
       dot.style.background = blip.color;

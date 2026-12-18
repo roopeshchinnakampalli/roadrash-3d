@@ -116,6 +116,19 @@ export class ParticleSystem {
     }
   }
 
+  public emitSmoke(origin: THREE.Vector3, count: number = 3) {
+    for (let i = 0; i < count; i++) {
+      const p = this.particles[this.cursor++ % MAX_PARTICLES];
+      p.active = true;
+      p.pos.copy(origin).add(new THREE.Vector3((Math.random() - 0.5) * 0.35, 0.12, (Math.random() - 0.5) * 0.35));
+      p.vel.set((Math.random() - 0.5) * 2.4, 1.4 + Math.random() * 1.8, (Math.random() - 0.5) * 2.4);
+      p.maxLife = 0.42 + Math.random() * 0.28;
+      p.life = p.maxLife;
+      p.gravity = -1.6; // gently rises
+      p.color.setHex(0xcbd5e1);
+    }
+  }
+
   public update(dt: number) {
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = this.particles[i];
