@@ -1,70 +1,180 @@
 import { BIKE_CATALOG } from '../data/bikes';
-import { BikeSpec, CareerSave, RacePayout, TrackRecord } from '../types';
+import {
+  ACHIEVEMENTS,
+  computeLevelFromXp,
+  computeRaceStarsAndGrade,
+  sanitizeRacerTag
+} from '../data/progression';
+import {
+  BikeSpec,
+  CareerSave,
+  RacePayout,
+  RaceRunMetrics,
+  TrackRecord
+} from '../types';
+import {
+  auth,
+  loadCloudProfile,
+  saveCloudProfileAndLeaderboard,
+  saveCloudStageRecord
+} from './firebase';
 
-const STORAGE_KEY = 'roadrash_3d_career_v1';
-
+/**
+ * Manages player profile, career progression, achievements, star ratings, custom liveries,
+ * and automatic Cloud Firestore synchronization when signed in with Google.
+ */
 export class CareerManager {
   public data: CareerSave;
+  public cloudSyncedUid: string | null = null;
+  public syncStatus: 'guest' | 'syncing' | 'synced' | 'error' = 'guest';
+  public lastSyncError: string | null = null;
 
   constructor() {
-    this.data = this.load();
+    this.data = this.createDefault();
   }
 
   private createDefault(): CareerSave {
     return {
+      racerTag: 'OUTLAW',
+      avatarId: 'flame',
       cash: 600,
+      totalPoints: 0,
+      bestRunScore: 0,
+      xp: 0,
       ownedBikeIds: ['shuriken-400'],
       equippedBikeId: 'shuriken-400',
       bikeLiveries: {},
+      unlockedAchievements: [],
       records: {},
       totalWins: 0,
-      totalKnockdowns: 0
+      totalKnockdowns: 0,
+      totalNearMisses: 0,
+      totalCoins: 0,
+      highestCombo: 1,
+      topSpeedMph: 0
     };
   }
 
-  private load(): CareerSave {
+  public async loadForSignedInUser(uid: string, fallbackDisplayName?: string | null): Promise<void> {
+    this.syncStatus = 'syncing';
+    this.lastSyncError = null;
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return this.createDefault();
-      const parsed = JSON.parse(raw) as Partial<CareerSave>;
-      const def = this.createDefault();
-      const owned =
-        Array.isArray(parsed.ownedBikeIds) && parsed.ownedBikeIds.length > 0
-          ? parsed.ownedBikeIds
-          : def.ownedBikeIds;
-      const equipped =
-        typeof parsed.equippedBikeId === 'string' && owned.includes(parsed.equippedBikeId)
-          ? parsed.equippedBikeId
-          : owned[0];
-      return {
-        cash:
-          typeof parsed.cash === 'number' && Number.isFinite(parsed.cash)
-            ? Math.max(0, Math.round(parsed.cash))
-            : def.cash,
-        ownedBikeIds: owned,
-        equippedBikeId: equipped,
-        bikeLiveries:
-          parsed.bikeLiveries && typeof parsed.bikeLiveries === 'object' ? parsed.bikeLiveries : {},
-        records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
-        totalWins: typeof parsed.totalWins === 'number' ? parsed.totalWins : 0,
-        totalKnockdowns: typeof parsed.totalKnockdowns === 'number' ? parsed.totalKnockdowns : 0
-      };
-    } catch {
-      return this.createDefault();
+      const cloud = await loadCloudProfile(uid);
+      if (cloud) {
+        const def = this.createDefault();
+        const owned =
+          Array.isArray(cloud.ownedBikeIds) && cloud.ownedBikeIds.length > 0
+            ? cloud.ownedBikeIds
+            : def.ownedBikeIds;
+        const equipped =
+          typeof cloud.equippedBikeId === 'string' && owned.includes(cloud.equippedBikeId)
+            ? cloud.equippedBikeId
+            : owned[0];
+
+        // Merge any session progress earned before signing in so zero points/achievements are ever lost!
+        const mergedOwned = Array.from(new Set([...owned, ...this.data.ownedBikeIds]));
+        const mergedAch = Array.from(
+          new Set([
+            ...(Array.isArray(cloud.unlockedAchievements) ? cloud.unlockedAchievements : []),
+            ...this.data.unlockedAchievements
+          ])
+        );
+        const mergedRecords: Record<string, TrackRecord> = { ...(cloud.records || {}) };
+        for (const [stageId, localRec] of Object.entries(this.data.records)) {
+          const prev = mergedRecords[stageId];
+          if (!prev) {
+            mergedRecords[stageId] = localRec;
+          } else {
+            mergedRecords[stageId] = {
+              bestRank: Math.min(prev.bestRank || 12, localRec.bestRank),
+              bestTime: Math.min(prev.bestTime || 9999, localRec.bestTime),
+              bestScore: Math.max(prev.bestScore || 0, localRec.bestScore || 0),
+              stars: Math.max(prev.stars || 0, localRec.stars || 0),
+              grade:
+                ['S', 'A', 'B', 'C'].indexOf(localRec.grade) < ['S', 'A', 'B', 'C'].indexOf(prev.grade || 'C')
+                  ? localRec.grade
+                  : prev.grade || 'C',
+              qualified: Boolean(prev.qualified || localRec.qualified)
+            };
+          }
+        }
+
+        this.data = {
+          racerTag: sanitizeRacerTag(cloud.racerTag || this.data.racerTag || fallbackDisplayName || 'OUTLAW'),
+          avatarId: typeof cloud.avatarId === 'string' ? cloud.avatarId : this.data.avatarId,
+          cash: Math.max(Number(cloud.cash || 0), this.data.cash),
+          totalPoints: Math.max(Number(cloud.totalPoints || 0), this.data.totalPoints),
+          bestRunScore: Math.max(Number(cloud.bestRunScore || 0), this.data.bestRunScore),
+          xp: Math.max(Number(cloud.xp || 0), this.data.xp),
+          ownedBikeIds: mergedOwned,
+          equippedBikeId: mergedOwned.includes(equipped) ? equipped : mergedOwned[0],
+          bikeLiveries: { ...this.data.bikeLiveries, ...(cloud.bikeLiveries || {}) },
+          unlockedAchievements: mergedAch,
+          records: mergedRecords,
+          totalWins: Math.max(Number(cloud.totalWins || 0), this.data.totalWins),
+          totalKnockdowns: Math.max(Number(cloud.totalKnockdowns || 0), this.data.totalKnockdowns),
+          totalNearMisses: Math.max(Number(cloud.totalNearMisses || 0), this.data.totalNearMisses),
+          totalCoins: Math.max(Number(cloud.totalCoins || 0), this.data.totalCoins),
+          highestCombo: Math.max(Number(cloud.highestCombo || 1), this.data.highestCombo),
+          topSpeedMph: Math.max(Number(cloud.topSpeedMph || 0), this.data.topSpeedMph)
+        };
+      } else {
+        // First-time sign-in: seed Racer Tag from Google display name if still default
+        if (this.data.racerTag === 'OUTLAW' && fallbackDisplayName) {
+          this.data.racerTag = sanitizeRacerTag(fallbackDisplayName.split(' ')[0]);
+        }
+      }
+      this.cloudSyncedUid = uid;
+      await this.syncToCloud();
+    } catch (err) {
+      this.syncStatus = 'error';
+      this.lastSyncError = err instanceof Error ? err.message : String(err);
     }
   }
 
-  public save() {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
-    } catch {
-      // Ignore storage failures
+  public onSignOut() {
+    this.cloudSyncedUid = null;
+    this.syncStatus = 'guest';
+    this.lastSyncError = null;
+    this.data = this.createDefault();
+  }
+
+  public async syncToCloud(updatedStageId?: string): Promise<boolean> {
+    const user = auth.currentUser;
+    if (!user) {
+      this.syncStatus = 'guest';
+      return false;
     }
+    this.syncStatus = 'syncing';
+    this.lastSyncError = null;
+    try {
+      await saveCloudProfileAndLeaderboard(user.uid, this.data);
+      if (updatedStageId && this.data.records[updatedStageId]) {
+        await saveCloudStageRecord(user.uid, updatedStageId, this.data);
+      }
+      this.cloudSyncedUid = user.uid;
+      this.syncStatus = 'synced';
+      return true;
+    } catch (err) {
+      this.syncStatus = 'error';
+      this.lastSyncError = err instanceof Error ? err.message : String(err);
+      return false;
+    }
+  }
+
+  public async updateProfileIdentity(racerTag: string, avatarId: string): Promise<boolean> {
+    this.data.racerTag = sanitizeRacerTag(racerTag);
+    this.data.avatarId = avatarId;
+    return this.syncToCloud();
   }
 
   public resetCareer() {
+    const keepTag = this.data.racerTag;
+    const keepAvatar = this.data.avatarId;
     this.data = this.createDefault();
-    this.save();
+    this.data.racerTag = keepTag;
+    this.data.avatarId = keepAvatar;
+    void this.syncToCloud();
   }
 
   public getEquippedBike(): BikeSpec {
@@ -77,11 +187,19 @@ export class CareerManager {
 
   public setBikeLiveryId(bikeId: string, liveryId: string) {
     this.data.bikeLiveries[bikeId] = liveryId;
-    this.save();
+    void this.syncToCloud();
   }
 
   public isOwned(bikeId: string): boolean {
     return this.data.ownedBikeIds.includes(bikeId);
+  }
+
+  public getLevelInfo() {
+    return computeLevelFromXp(this.data.xp);
+  }
+
+  public getTotalStars(): number {
+    return Object.values(this.data.records).reduce((sum, r) => sum + (r.stars || 0), 0);
   }
 
   public buyOrEquip(
@@ -92,7 +210,7 @@ export class CareerManager {
 
     if (this.isOwned(bikeId)) {
       this.data.equippedBikeId = bikeId;
-      this.save();
+      void this.syncToCloud();
       return { ok: true, action: 'equipped', message: `EQUIPPED ${spec.name}` };
     }
 
@@ -107,7 +225,7 @@ export class CareerManager {
     this.data.cash -= spec.price;
     this.data.ownedBikeIds.push(bikeId);
     this.data.equippedBikeId = bikeId;
-    this.save();
+    void this.syncToCloud();
     return { ok: true, action: 'bought', message: `PURCHASED ${spec.name}!` };
   }
 
@@ -121,15 +239,19 @@ export class CareerManager {
     firstPlacePrize: number,
     rank: number,
     raceTime: number,
-    knockdowns: number
+    knockdowns: number,
+    metrics: RaceRunMetrics
   ): RacePayout {
     const bike = this.getEquippedBike();
     let racePrize = 0;
     let knockdownBonus = knockdowns * 120;
+    const scoreBonusCash = Math.min(2500, Math.round(metrics.runScore * 0.04));
     let fineAmount = 0;
     let fineLabel: string | null = null;
     let newBest = false;
     let qualifiedNow = false;
+
+    const { stars, grade } = computeRaceStarsAndGrade(outcome, rank, metrics.runScore, metrics.crashes);
 
     if (outcome === 'FINISHED') {
       if (rank === 1) racePrize = firstPlacePrize;
@@ -142,11 +264,24 @@ export class CareerManager {
       const isQualified = rank <= 3;
       if (isQualified && (!prev || !prev.qualified)) qualifiedNow = true;
 
-      if (!prev || rank < prev.bestRank || (rank === prev.bestRank && raceTime < prev.bestTime)) {
+      const gradeOrder = ['S', 'A', 'B', 'C'];
+      const bestGrade =
+        prev && gradeOrder.indexOf(prev.grade || 'C') < gradeOrder.indexOf(grade)
+          ? prev.grade
+          : grade;
+
+      const improvedScore = !prev || metrics.runScore > (prev.bestScore || 0);
+      const improvedRankOrTime =
+        !prev || rank < prev.bestRank || (rank === prev.bestRank && raceTime < prev.bestTime);
+
+      if (improvedScore || improvedRankOrTime || stars > (prev?.stars || 0)) {
         newBest = true;
         this.data.records[stageId] = {
           bestRank: prev ? Math.min(prev.bestRank, rank) : rank,
           bestTime: prev ? Math.min(prev.bestTime, raceTime) : raceTime,
+          bestScore: prev ? Math.max(prev.bestScore || 0, metrics.runScore) : metrics.runScore,
+          stars: prev ? Math.max(prev.stars || 0, stars) : stars,
+          grade: bestGrade,
           qualified: Boolean(prev?.qualified || isQualified)
         };
       } else if (isQualified && !prev.qualified) {
@@ -164,20 +299,77 @@ export class CareerManager {
       fineLabel = fineAmount > 0 ? 'BIKE REPAIR BILL' : 'SCRAP TOW ($0 CASH)';
     }
 
+    // Cumulative career counters
     this.data.totalKnockdowns += knockdowns;
-    const netChange = racePrize + knockdownBonus - fineAmount;
+    this.data.totalPoints += metrics.runScore;
+    this.data.bestRunScore = Math.max(this.data.bestRunScore, metrics.runScore);
+    this.data.totalNearMisses += metrics.nearMisses;
+    this.data.totalCoins += metrics.coinsCollected;
+    this.data.highestCombo = Math.max(this.data.highestCombo, metrics.maxCombo);
+    this.data.topSpeedMph = Math.max(this.data.topSpeedMph, metrics.topSpeedMph);
+
+    // Evaluate 12 Achievements!
+    const newlyUnlocked: string[] = [];
+    let achievementCash = 0;
+    let achievementXp = 0;
+
+    const checkUnlock = (id: string, cond: boolean) => {
+      if (cond && !this.data.unlockedAchievements.includes(id)) {
+        const def = ACHIEVEMENTS.find((a) => a.id === id);
+        if (def) {
+          this.data.unlockedAchievements.push(id);
+          newlyUnlocked.push(id);
+          achievementCash += def.rewardCash;
+          achievementXp += def.rewardXp;
+        }
+      }
+    };
+
+    checkUnlock('first-blood', this.data.totalKnockdowns >= 1);
+    checkUnlock('coin-runner', metrics.coinsCollected >= 12);
+    checkUnlock('wheelie-king', metrics.didWheelie && metrics.runScore >= 1000);
+    checkUnlock('podium-finish', outcome === 'FINISHED' && rank <= 3);
+    checkUnlock('near-miss-ninja', metrics.nearMisses >= 8);
+    checkUnlock('combo-master', metrics.maxCombo >= 6);
+    checkUnlock('sky-rider', metrics.bigAirCount >= 2);
+    checkUnlock('lawbreaker', metrics.copKnockdowns >= 1);
+    checkUnlock('untouchable', outcome === 'FINISHED' && metrics.crashes === 0);
+    checkUnlock('high-roller', metrics.runScore >= 20000);
+    checkUnlock('speed-demon', metrics.topSpeedMph >= 190);
+    checkUnlock('three-star-champ', outcome === 'FINISHED' && stars === 3);
+
+    const baseXp =
+      Math.round(metrics.runScore * 0.03) +
+      (outcome === 'FINISHED' ? (rank === 1 ? 350 : rank <= 3 ? 200 : 90) : 40) +
+      knockdowns * 45;
+    const xpEarned = baseXp + achievementXp;
+    this.data.xp += xpEarned;
+
+    const netChange = racePrize + knockdownBonus + scoreBonusCash + achievementCash - fineAmount;
     this.data.cash = Math.max(0, this.data.cash + netChange);
-    this.save();
+
+    // Automatically push updated profile, global leaderboard & stage record to Firestore when signed in!
+    void this.syncToCloud(outcome === 'FINISHED' ? stageId : undefined);
 
     return {
       racePrize,
       knockdownBonus,
+      scoreBonusCash,
+      achievementCash,
       fineAmount,
       fineLabel,
       netChange,
       newCash: this.data.cash,
       newBest,
-      qualifiedNow
+      qualifiedNow,
+      runScore: metrics.runScore,
+      stars,
+      grade,
+      xpEarned,
+      newlyUnlockedAchievements: newlyUnlocked,
+      nearMisses: metrics.nearMisses,
+      coinsCollected: metrics.coinsCollected,
+      maxCombo: metrics.maxCombo
     };
   }
 }

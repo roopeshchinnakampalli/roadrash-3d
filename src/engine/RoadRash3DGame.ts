@@ -26,6 +26,7 @@ import { BikeRig, VehicleBuilder } from './VehicleBuilder';
 import { ParticleSystem } from './ParticleSystem';
 import { WeatherSystem } from './WeatherSystem';
 import { TrailEffects } from './TrailEffects';
+import { PickupSystem } from './PickupSystem';
 
 interface RivalEntity {
   name: string;
@@ -58,6 +59,7 @@ interface TrafficEntity {
   speed: number;
   oncoming: boolean;
   whooshed: boolean;
+  nearMissed: boolean;
   root: THREE.Group;
   wheels: THREE.Object3D[];
 }
@@ -125,12 +127,13 @@ export class RoadRash3DGame {
   private skySphere: THREE.Mesh;
   private sunOrb: THREE.Sprite;
 
-  // World, Weather, Trails & Garage scenes
+  // World, Weather, Trails, Pickups & Garage scenes
   private track: TrackSpline | null = null;
   private dynamicGroup: THREE.Group = new THREE.Group();
   private particles: ParticleSystem;
   private weather: WeatherSystem;
   private trails: TrailEffects;
+  private pickups: PickupSystem;
 
   // Dedicated 3D Bike Shop Showroom Turntable (with 360° pointer orbit!)
   private garageScene: THREE.Scene;
@@ -168,6 +171,22 @@ export class RoadRash3DGame {
   private pHitFlash: number = 0;
   private pKoFlash: number = 0;
   private pStamina: number = 100;
+
+  // Arcade Score, Combos, Pickups & Power-Ups (Road Rash x Subway Surfers x Mario Kart!)
+  private pScore: number = 0;
+  private pCombo: number = 1;
+  private pComboTimer: number = 0;
+  private pComboLabel: string = '';
+  private pCoins: number = 0;
+  private pNearMisses: number = 0;
+  private pMaxCombo: number = 1;
+  private pBigAirCount: number = 0;
+  private pCrashes: number = 0;
+  private pCopKnockdowns: number = 0;
+  private pDidWheelie: boolean = false;
+  private pShieldActive: boolean = false;
+  private pStarTimer: number = 0;
+  private pStuntTickAccum: number = 0;
   private pBikeHealth: number = 100;
   private pMaxBikeHealth: number = 100;
   private pWeapon: WeaponType = 'none';
@@ -271,13 +290,15 @@ export class RoadRash3DGame {
     this.sunOrb.scale.set(220, 220, 1);
     this.scene.add(this.sunOrb);
 
-    // Particles + Biome Weather + 3D Skid Marks / Light Ribbons + Dynamic Entity Root
+    // Particles + Biome Weather + 3D Skid Marks / Light Ribbons + Highway Pickups + Dynamic Entity Root
     this.particles = new ParticleSystem();
     this.weather = new WeatherSystem();
     this.trails = new TrailEffects();
+    this.pickups = new PickupSystem();
     this.scene.add(this.particles.points);
     this.scene.add(this.weather.group);
     this.scene.add(this.trails.group);
+    this.scene.add(this.pickups.group);
     this.scene.add(this.dynamicGroup);
 
     // 3. Dedicated 3D Bike Shop Showroom Scene (with real studio PMREM reflections!)
@@ -502,6 +523,7 @@ export class RoadRash3DGame {
     this.track = new TrackSpline(stage);
     this.scene.add(this.track.worldGroup);
     this.weather.setBiome(stage.biome);
+    this.pickups.spawnForTrack(this.track);
 
     // Configure atmosphere, sky dome, fog, solar corona, and lighting for this biome
     const p = stage.palette;
@@ -607,6 +629,20 @@ export class RoadRash3DGame {
     this.pDrafting = false;
     this.pTopSpeedMph = 0;
     this.pKnockdowns = 0;
+    this.pScore = 0;
+    this.pCombo = 1;
+    this.pComboTimer = 0;
+    this.pComboLabel = '';
+    this.pCoins = 0;
+    this.pNearMisses = 0;
+    this.pMaxCombo = 1;
+    this.pBigAirCount = 0;
+    this.pCrashes = 0;
+    this.pCopKnockdowns = 0;
+    this.pDidWheelie = false;
+    this.pShieldActive = false;
+    this.pStarTimer = 0;
+    this.pStuntTickAccum = 0;
 
     const liveryId = this.career.getBikeLiveryId(bike.id);
     const visuals = resolveBikeLivery(bike, liveryId);
@@ -715,6 +751,7 @@ export class RoadRash3DGame {
         speed: oncoming ? -(22 + Math.random() * 8) : 20 + Math.random() * 11,
         oncoming,
         whooshed: false,
+        nearMissed: false,
         root: built.root,
         wheels: built.wheels
       });
@@ -1142,7 +1179,9 @@ export class RoadRash3DGame {
     if (!this.pAirborne && slopeDelta > 0.032 && speedRatio > 0.65) {
       this.pAirborne = true;
       this.pVy = Math.min(11.5, slopeDelta * speedRatio * 185);
-      this.callbacks.onCallout('BIG AIR!', 'cyan');
+      this.pBigAirCount++;
+      this.addArcadePoints(450, 'BIG AIR!', true);
+      this.callbacks.onCallout('BIG AIR! +450', 'cyan');
     }
     this.pPrevSlope = sample.slope;
 
@@ -1165,6 +1204,60 @@ export class RoadRash3DGame {
     }
     this.pSpeed = Math.max(0, this.pSpeed);
 
+    // Combo decay & Star Frenzy timer
+    if (this.pStarTimer > 0) this.pStarTimer = Math.max(0, this.pStarTimer - dt);
+    if (this.pComboTimer > 0) {
+      this.pComboTimer = Math.max(0, this.pComboTimer - dt);
+      if (this.pComboTimer === 0) {
+        this.pCombo = 1;
+        this.pComboLabel = '';
+      }
+    }
+
+    // Continuous arcade scoring for Power Wheelies, Slipstream Drafting, and High-Speed Cruising
+    const isWheelie = this.pPitch > 0.12 && !this.pAirborne && this.pSpeed > 10;
+    if (isWheelie) this.pDidWheelie = true;
+    this.pStuntTickAccum += dt;
+    if (this.pStuntTickAccum >= 0.25) {
+      this.pStuntTickAccum -= 0.25;
+      if (isWheelie) {
+        this.addArcadePoints(55, 'POWER WHEELIE', false);
+      } else if (this.pDrafting) {
+        this.addArcadePoints(45, 'SLIPSTREAM', false);
+      } else if (this.pSpeed * MPS_TO_MPH >= 135) {
+        this.pScore += Math.round(20 * (this.pStarTimer > 0 ? 2 : 1));
+      }
+    }
+
+    // Subway Surfers x Mario Kart 3D Highway Pickups!
+    const picked = this.pickups.update(dt, this.pS, this.pLateral, this.pHeight);
+    for (const pType of picked) {
+      this.pCoins++;
+      if (pType === 'coin') {
+        this.addArcadePoints(200, 'GOLD COIN', true);
+        this.audio.playClick();
+      } else if (pType === 'nitro') {
+        this.pNitroCharges = Math.min(this.pMaxNitroCharges + 1, this.pNitroCharges + 1);
+        this.addArcadePoints(320, 'NITRO REFILL!', true);
+        this.audio.playWeaponSteal();
+        this.callbacks.onCallout('⚡ +1 NITRO REFILL!', 'cyan');
+      } else if (pType === 'shield') {
+        this.pShieldActive = true;
+        this.addArcadePoints(350, 'AEGIS SHIELD!', true);
+        this.audio.playPurchase();
+        this.callbacks.onCallout('🛡️ SHIELD ARMED!', 'green');
+      } else if (pType === 'star') {
+        this.pStarTimer = 4.5;
+        this.pKoFlash = 0.7;
+        this.addArcadePoints(500, 'STAR FRENZY 2x!', true);
+        this.audio.playPurchase();
+        this.callbacks.onCallout('⭐ STAR FRENZY 2x SCORE!', 'gold');
+      }
+      if (this.playerRig) {
+        this.particles.emitSparks(this.playerRig.root.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 10);
+      }
+    }
+
     // Emit Nitro afterburner particles
     if (this.pNitroTimer > 0 && this.playerRig) {
       this.particles.emitNitro(this.playerRig.root.position, sample.tangent.clone().negate());
@@ -1177,6 +1270,17 @@ export class RoadRash3DGame {
     if (mph > this.pTopSpeedMph) this.pTopSpeedMph = mph;
 
     this.updateGearAndRpm();
+  }
+
+  private addArcadePoints(basePoints: number, label: string, bumpCombo: boolean) {
+    if (bumpCombo) {
+      this.pCombo = Math.min(10, this.pCombo + 1);
+      if (this.pCombo > this.pMaxCombo) this.pMaxCombo = this.pCombo;
+    }
+    this.pComboTimer = 4.0;
+    this.pComboLabel = label;
+    const starMult = this.pStarTimer > 0 ? 2 : 1;
+    this.pScore += Math.round(basePoints * this.pCombo * starMult);
   }
 
   private updateGearAndRpm() {
@@ -1285,11 +1389,29 @@ export class RoadRash3DGame {
       if (car.s > this.track.finishS - 80) {
         car.s = 140;
         car.whooshed = false;
+        car.nearMissed = false;
       } else if (car.s < 90) {
         car.s = this.track.finishS - 110;
         car.whooshed = false;
+        car.nearMissed = false;
       }
       for (const w of car.wheels) w.rotation.x -= (car.speed / 0.38) * dt;
+
+      // High-speed Near Miss detection (Subway Surfers / Burnout thrill!)
+      if (
+        !this.pCrashed &&
+        !car.nearMissed &&
+        this.pSpeed > 38 &&
+        car.s < this.pS &&
+        this.pS - car.s < 9 &&
+        Math.abs(car.lateral - this.pLateral) > 1.55 &&
+        Math.abs(car.lateral - this.pLateral) < 3.4
+      ) {
+        car.nearMissed = true;
+        this.pNearMisses++;
+        this.addArcadePoints(car.oncoming ? 300 : 220, 'NEAR MISS!', true);
+        this.callbacks.onCallout(`NEAR MISS! x${this.pCombo}`, 'gold');
+      }
 
       // Doppler-shifted audio whoosh when blasting past oncoming headlights!
       if (car.oncoming && !car.whooshed && car.s < this.pS && this.pS - car.s < 14 && Math.abs(car.lateral - this.pLateral) < 8) {
@@ -1405,7 +1527,29 @@ export class RoadRash3DGame {
 
   private triggerPlayerCrash(bikeDmg: number, stamDmg: number, dir: number, callout: string) {
     if (this.pCrashed) return;
+    // Star Frenzy or Aegis Shield deflects the crash & preserves your combo chain!
+    if (this.pStarTimer > 0 || this.pShieldActive) {
+      const wasStar = this.pStarTimer > 0;
+      if (!wasStar) this.pShieldActive = false;
+      this.pInvulnTimer = 1.3;
+      this.pLateral = THREE.MathUtils.clamp(
+        this.pLateral + dir * 2.2,
+        -PLAYABLE_HALF_WIDTH + 0.8,
+        PLAYABLE_HALF_WIDTH - 0.8
+      );
+      this.cameraShake = 0.36;
+      this.pKoFlash = 0.65;
+      this.audio.playHit(true, 0);
+      if (this.playerRig) this.particles.emitSparks(this.playerRig.root.position, 24);
+      this.callbacks.onCallout(wasStar ? '⭐ STAR DEFLECT!' : '🛡️ SHIELD SAVED!', 'green');
+      return;
+    }
+
     this.pCrashed = true;
+    this.pCrashes++;
+    this.pCombo = 1;
+    this.pComboTimer = 0;
+    this.pComboLabel = '';
     this.pCrashTimer = 1.75;
     this.pCrashSlideDir = dir;
     this.pHeight = 0;
@@ -1478,6 +1622,7 @@ export class RoadRash3DGame {
           if (stole && r.weapon !== 'none') {
             this.pWeapon = r.weapon;
             r.weapon = 'none';
+            this.addArcadePoints(500, `STOLE ${this.pWeapon.toUpperCase()}!`, true);
             this.audio.playWeaponSteal();
             this.callbacks.onCallout(`STOLE ${this.pWeapon.toUpperCase()}!`, 'gold');
           } else {
@@ -1489,6 +1634,7 @@ export class RoadRash3DGame {
             r.crashTimer = 3.0;
             this.pKnockdowns++;
             this.pKoFlash = 1.0;
+            this.addArcadePoints(900, `${r.name} KO!`, true);
             this.callbacks.onCallout(`${r.name} WIPED OUT!`, 'green');
           } else if (!stole) {
             const word =
@@ -1499,6 +1645,7 @@ export class RoadRash3DGame {
                   : this.pWeapon === 'club'
                     ? 'SMACK!'
                     : 'POW!';
+            this.addArcadePoints(240, word, true);
             this.callbacks.onCallout(word, 'gold');
           }
           continue;
@@ -1572,9 +1719,12 @@ export class RoadRash3DGame {
           cop.crashTimer = 4.2;
           cop.sirenActive = false;
           this.pKnockdowns++;
+          this.pCopKnockdowns++;
           this.pKoFlash = 1.0;
+          this.addArcadePoints(1200, `OFFICER ${cop.name} DOWN!`, true);
           this.callbacks.onCallout(`OFFICER ${cop.name} DOWN!`, 'green');
         } else {
+          this.addArcadePoints(260, 'SMACK!', true);
           this.callbacks.onCallout('SMACK!', 'gold');
         }
         continue;
@@ -1622,7 +1772,18 @@ export class RoadRash3DGame {
       stage.firstPlacePrize,
       rank,
       this.raceTime,
-      this.pKnockdowns
+      this.pKnockdowns,
+      {
+        runScore: Math.round(this.pScore),
+        coinsCollected: this.pCoins,
+        nearMisses: this.pNearMisses,
+        maxCombo: this.pMaxCombo,
+        bigAirCount: this.pBigAirCount,
+        crashes: this.pCrashes,
+        copKnockdowns: this.pCopKnockdowns,
+        didWheelie: this.pDidWheelie,
+        topSpeedMph: this.pTopSpeedMph
+      }
     );
     this.setMode(outcome);
   }
@@ -1866,6 +2027,15 @@ export class RoadRash3DGame {
       maxNitroCharges: this.pMaxNitroCharges,
       nitroActive: this.pNitroTimer > 0,
       wheelieActive: this.pPitch > 0.12 && !this.pAirborne,
+      shieldActive: this.pShieldActive,
+      starFrenzyActive: this.pStarTimer > 0,
+      starFrenzyPct: Math.min(1, this.pStarTimer / 4.5),
+      score: Math.round(this.pScore),
+      combo: this.pCombo,
+      comboTimerPct: Math.min(1, this.pComboTimer / 4.0),
+      comboLabel: this.pComboLabel,
+      coinsCollected: this.pCoins,
+      nearMisses: this.pNearMisses,
       hitFlash: this.pHitFlash,
       koFlash: this.pKoFlash,
       weapon: this.pWeapon,

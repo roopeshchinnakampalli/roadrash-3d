@@ -1,0 +1,253 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. Collection profiles (ID: {uid}) -> Private owner-only racer progression, garage, liveries, achievements, and career stats.
+//    Fields: ownerId (string, immutable, == uid), racerTag (string, 2..20), avatarId (enum string), title (string, 1..40),
+//            cash (number, 0..1e8), totalPoints (number, 0..1e9), bestRunScore (number, 0..1e7), xp (number, 0..1e8),
+//            level (number, 1..99), ownedBikeIds (list, 1..10 unique), equippedBikeId (enum string),
+//            bikeLiveries (map, <= 10 keys), unlockedAchievements (list, <= 30 unique), records (map, <= 10 keys),
+//            totalWins (number, 0..1e6), totalKnockdowns (number, 0..1e6), totalNearMisses (number, 0..1e7),
+//            totalCoins (number, 0..1e8), highestCombo (number, 1..50), topSpeedMph (number, 0..400),
+//            updatedAt (number, epoch ms).
+// 2. Collection leaderboards (ID: {uid}) -> Public non-PII global scoreboard entry for a signed-in racer.
+//    Fields: ownerId (string, immutable, == uid), racerTag (string, 2..20), avatarId (enum string), title (string, 1..40),
+//            bikeName (string, 1..40), liveryId (string, 1..24), level (number, 1..99), totalPoints (number, 0..1e9),
+//            bestRunScore (number, 0..1e7), totalWins (number, 0..1e6), totalKnockdowns (number, 0..1e6),
+//            totalStars (number, 0..15), achievementCount (number, 0..12), topSpeedMph (number, 0..400),
+//            updatedAt (number, epoch ms).
+// 3. Collection stage_records (ID: {stageId}_{uid}) -> Public non-PII per-stage high score and fastest time.
+//    Fields: ownerId (string, immutable, == request.auth.uid), stageId (enum string, immutable), racerTag (string, 2..20),
+//            avatarId (enum string), bikeName (string, 1..40), bestScore (number, 0..1e7), bestTime (number, 0.1..36000),
+//            bestRank (number, 1..12), stars (number, 0..3), grade (enum 'S'|'A'|'B'|'C'), updatedAt (number, epoch ms).
+//
+// Access Matrix:
+// - profiles/{uid}:
+//     get: owner only (isOwner(uid)); list: denied;
+//     create: owner only (ownerId == uid, valid schema);
+//     update: owner only (ownerId immutable, valid schema);
+//     delete: owner only (isOwner(uid)).
+// - leaderboards/{uid}:
+//     get, list: any signed-in user (isAuthenticated(), non-PII public leaderboard);
+//     create: owner only (ownerId == uid, valid non-PII schema);
+//     update: owner only (ownerId immutable, valid non-PII schema);
+//     delete: owner only (isOwner(uid)).
+// - stage_records/{recordId}:
+//     get, list: any signed-in user (isAuthenticated(), non-PII public track records);
+//     create: owner only (ownerId == request.auth.uid, recordId == stageId + '_' + uid, valid schema);
+//     update: owner only (resource.data.ownerId == request.auth.uid, ownerId & stageId immutable, valid schema);
+//     delete: owner only (resource.data.ownerId == request.auth.uid).
+// - All other paths: denied by default.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasExactFields(data, fields) {
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidRacerTag(tag) {
+      return tag is string
+        && tag.size() >= 2
+        && tag.size() <= 20
+        && tag.matches('^[A-Za-z0-9 _-]+$');
+    }
+
+    function isValidAvatarId(avatarId) {
+      return avatarId is string
+        && avatarId in ['flame', 'bolt', 'skull', 'crown', 'viper', 'cyber', 'star', 'eagle'];
+    }
+
+    function isValidBikeId(bikeId) {
+      return bikeId is string
+        && bikeId in ['shuriken-400', 'panda-600', 'banzai-750', 'diablo-1000', 'wild-thing-2000'];
+    }
+
+    function isValidStageId(stageId) {
+      return stageId is string
+        && stageId in ['pacific-coast', 'sierra-nevada', 'redwood-forest', 'desert-highway', 'neon-expressway'];
+    }
+
+    function isValidLiveryId(liveryId) {
+      return liveryId is string
+        && liveryId.size() >= 1
+        && liveryId.size() <= 24
+        && liveryId.matches('^[a-z0-9_-]+$');
+    }
+
+    function isValidGrade(grade) {
+      return grade is string && grade in ['S', 'A', 'B', 'C'];
+    }
+
+    function isValidTimestampMs(ts) {
+      return ts is number && ts >= 0 && ts <= 9999999999999;
+    }
+
+    function isValidProfile(data) {
+      return hasExactFields(data, [
+          'ownerId',
+          'racerTag',
+          'avatarId',
+          'title',
+          'cash',
+          'totalPoints',
+          'bestRunScore',
+          'xp',
+          'level',
+          'ownedBikeIds',
+          'equippedBikeId',
+          'bikeLiveries',
+          'unlockedAchievements',
+          'records',
+          'totalWins',
+          'totalKnockdowns',
+          'totalNearMisses',
+          'totalCoins',
+          'highestCombo',
+          'topSpeedMph',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isValidRacerTag(data.racerTag)
+        && isValidAvatarId(data.avatarId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 40
+        && data.cash is number && data.cash >= 0 && data.cash <= 100000000
+        && data.totalPoints is number && data.totalPoints >= 0 && data.totalPoints <= 1000000000
+        && data.bestRunScore is number && data.bestRunScore >= 0 && data.bestRunScore <= 10000000
+        && data.xp is number && data.xp >= 0 && data.xp <= 100000000
+        && data.level is number && data.level >= 1 && data.level <= 99
+        && data.ownedBikeIds is list
+        && data.ownedBikeIds.size() >= 1
+        && data.ownedBikeIds.size() <= 10
+        && data.ownedBikeIds.toSet().size() == data.ownedBikeIds.size()
+        && isValidBikeId(data.equippedBikeId)
+        && data.equippedBikeId in data.ownedBikeIds
+        && data.bikeLiveries is map && data.bikeLiveries.keys().size() <= 10
+        && data.unlockedAchievements is list
+        && data.unlockedAchievements.size() <= 30
+        && data.unlockedAchievements.toSet().size() == data.unlockedAchievements.size()
+        && data.records is map && data.records.keys().size() <= 10
+        && data.totalWins is number && data.totalWins >= 0 && data.totalWins <= 1000000
+        && data.totalKnockdowns is number && data.totalKnockdowns >= 0 && data.totalKnockdowns <= 1000000
+        && data.totalNearMisses is number && data.totalNearMisses >= 0 && data.totalNearMisses <= 10000000
+        && data.totalCoins is number && data.totalCoins >= 0 && data.totalCoins <= 100000000
+        && data.highestCombo is number && data.highestCombo >= 1 && data.highestCombo <= 50
+        && data.topSpeedMph is number && data.topSpeedMph >= 0 && data.topSpeedMph <= 400
+        && isValidTimestampMs(data.updatedAt);
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return hasExactFields(data, [
+          'ownerId',
+          'racerTag',
+          'avatarId',
+          'title',
+          'bikeName',
+          'liveryId',
+          'level',
+          'totalPoints',
+          'bestRunScore',
+          'totalWins',
+          'totalKnockdowns',
+          'totalStars',
+          'achievementCount',
+          'topSpeedMph',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isValidRacerTag(data.racerTag)
+        && isValidAvatarId(data.avatarId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 40
+        && data.bikeName is string && data.bikeName.size() >= 1 && data.bikeName.size() <= 40
+        && isValidLiveryId(data.liveryId)
+        && data.level is number && data.level >= 1 && data.level <= 99
+        && data.totalPoints is number && data.totalPoints >= 0 && data.totalPoints <= 1000000000
+        && data.bestRunScore is number && data.bestRunScore >= 0 && data.bestRunScore <= 10000000
+        && data.totalWins is number && data.totalWins >= 0 && data.totalWins <= 1000000
+        && data.totalKnockdowns is number && data.totalKnockdowns >= 0 && data.totalKnockdowns <= 1000000
+        && data.totalStars is number && data.totalStars >= 0 && data.totalStars <= 15
+        && data.achievementCount is number && data.achievementCount >= 0 && data.achievementCount <= 12
+        && data.topSpeedMph is number && data.topSpeedMph >= 0 && data.topSpeedMph <= 400
+        && isValidTimestampMs(data.updatedAt);
+    }
+
+    function isValidStageRecord(data) {
+      return hasExactFields(data, [
+          'ownerId',
+          'stageId',
+          'racerTag',
+          'avatarId',
+          'bikeName',
+          'bestScore',
+          'bestTime',
+          'bestRank',
+          'stars',
+          'grade',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isValidStageId(data.stageId)
+        && isValidRacerTag(data.racerTag)
+        && isValidAvatarId(data.avatarId)
+        && data.bikeName is string && data.bikeName.size() >= 1 && data.bikeName.size() <= 40
+        && data.bestScore is number && data.bestScore >= 0 && data.bestScore <= 10000000
+        && data.bestTime is number && data.bestTime >= 0.1 && data.bestTime <= 36000
+        && data.bestRank is number && data.bestRank >= 1 && data.bestRank <= 12
+        && data.stars is number && data.stars >= 0 && data.stars <= 3
+        && isValidGrade(data.grade)
+        && isValidTimestampMs(data.updatedAt);
+    }
+
+    match /profiles/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create: if isOwner(uid)
+        && request.resource.data.ownerId == uid
+        && isValidProfile(request.resource.data);
+      allow update: if isOwner(uid)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidProfile(request.resource.data);
+      allow delete: if isOwner(uid);
+    }
+
+    match /leaderboards/{uid} {
+      allow get, list: if isAuthenticated();
+      allow create: if isOwner(uid)
+        && request.resource.data.ownerId == uid
+        && isValidLeaderboardEntry(request.resource.data);
+      allow update: if isOwner(uid)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidLeaderboardEntry(request.resource.data);
+      allow delete: if isOwner(uid);
+    }
+
+    match /stage_records/{recordId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && recordId == request.resource.data.stageId + '_' + request.auth.uid
+        && isValidStageRecord(request.resource.data);
+      allow update: if isAuthenticated()
+        && isOwner(resource.data.ownerId)
+        && areImmutableFieldsUnchanged(['ownerId', 'stageId'])
+        && recordId == resource.data.stageId + '_' + request.auth.uid
+        && isValidStageRecord(request.resource.data);
+      allow delete: if isAuthenticated()
+        && isOwner(resource.data.ownerId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

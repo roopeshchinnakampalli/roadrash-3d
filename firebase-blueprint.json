@@ -1,0 +1,288 @@
+{
+  "entities": {
+    "RacerProfile": {
+      "title": "Racer Profile",
+      "description": "Private player progression, garage ownership, custom liveries, achievements, and career stats.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "maxLength": 128
+        },
+        "racerTag": {
+          "type": "string",
+          "description": "Player display callsign shown on profiles and leaderboards.",
+          "maxLength": 20,
+          "pattern": "^[A-Za-z0-9 _-]{2,20}$"
+        },
+        "avatarId": {
+          "type": "string",
+          "description": "Selected helmet/emblem badge identifier.",
+          "maxLength": 24
+        },
+        "title": {
+          "type": "string",
+          "description": "Unlocked career rank title.",
+          "maxLength": 40
+        },
+        "cash": {
+          "type": "number",
+          "description": "Current career bank balance."
+        },
+        "totalPoints": {
+          "type": "number",
+          "description": "Cumulative arcade score across all races."
+        },
+        "bestRunScore": {
+          "type": "number",
+          "description": "Highest single-race arcade score."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Total career experience points."
+        },
+        "level": {
+          "type": "number",
+          "description": "Player career level (1-99)."
+        },
+        "ownedBikeIds": {
+          "type": "array",
+          "description": "Owned superbike IDs."
+        },
+        "equippedBikeId": {
+          "type": "string",
+          "description": "Currently equipped superbike ID.",
+          "maxLength": 40
+        },
+        "bikeLiveries": {
+          "type": "object",
+          "description": "Map of bikeId to selected PBR livery ID."
+        },
+        "unlockedAchievements": {
+          "type": "array",
+          "description": "List of unlocked achievement IDs."
+        },
+        "records": {
+          "type": "object",
+          "description": "Map of stageId to best rank, time, score, stars, and qualification."
+        },
+        "totalWins": {
+          "type": "number",
+          "description": "Total 1st place victories."
+        },
+        "totalKnockdowns": {
+          "type": "number",
+          "description": "Total rival and police knockdowns."
+        },
+        "totalNearMisses": {
+          "type": "number",
+          "description": "Total high-speed near misses."
+        },
+        "totalCoins": {
+          "type": "number",
+          "description": "Total highway coins and pickups collected."
+        },
+        "highestCombo": {
+          "type": "number",
+          "description": "Highest combo multiplier achieved."
+        },
+        "topSpeedMph": {
+          "type": "number",
+          "description": "Highest recorded top speed in MPH."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Last sync epoch timestamp in milliseconds."
+        }
+      },
+      "required": [
+        "ownerId",
+        "racerTag",
+        "avatarId",
+        "title",
+        "cash",
+        "totalPoints",
+        "bestRunScore",
+        "xp",
+        "level",
+        "ownedBikeIds",
+        "equippedBikeId",
+        "unlockedAchievements",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "Global Leaderboard Entry",
+      "description": "Public non-PII arcade scoreboard entry for a signed-in racer.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the racer.",
+          "maxLength": 128
+        },
+        "racerTag": {
+          "type": "string",
+          "description": "Public callsign.",
+          "maxLength": 20,
+          "pattern": "^[A-Za-z0-9 _-]{2,20}$"
+        },
+        "avatarId": {
+          "type": "string",
+          "description": "Selected emblem icon ID.",
+          "maxLength": 24
+        },
+        "title": {
+          "type": "string",
+          "description": "Unlocked player rank title.",
+          "maxLength": 40
+        },
+        "bikeName": {
+          "type": "string",
+          "description": "Equipped superbike display name.",
+          "maxLength": 40
+        },
+        "liveryId": {
+          "type": "string",
+          "description": "Equipped livery identifier.",
+          "maxLength": 24
+        },
+        "level": {
+          "type": "number",
+          "description": "Player career level."
+        },
+        "totalPoints": {
+          "type": "number",
+          "description": "All-time cumulative score."
+        },
+        "bestRunScore": {
+          "type": "number",
+          "description": "Best single-race score."
+        },
+        "totalWins": {
+          "type": "number",
+          "description": "Total 1st place wins."
+        },
+        "totalKnockdowns": {
+          "type": "number",
+          "description": "Total knockdowns."
+        },
+        "totalStars": {
+          "type": "number",
+          "description": "Total Mario Kart-style stage stars (0-15)."
+        },
+        "achievementCount": {
+          "type": "number",
+          "description": "Number of unlocked achievements."
+        },
+        "topSpeedMph": {
+          "type": "number",
+          "description": "Personal record speed in MPH."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Last updated epoch timestamp in ms."
+        }
+      },
+      "required": [
+        "ownerId",
+        "racerTag",
+        "avatarId",
+        "title",
+        "bikeName",
+        "level",
+        "totalPoints",
+        "bestRunScore",
+        "totalStars",
+        "achievementCount",
+        "updatedAt"
+      ]
+    },
+    "StageRecordEntry": {
+      "title": "Stage Leaderboard Record",
+      "description": "Public non-PII best score and finish time for a racer on a specific stage.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the racer.",
+          "maxLength": 128
+        },
+        "stageId": {
+          "type": "string",
+          "description": "Stage identifier (pacific-coast, sierra-nevada, redwood-forest, desert-highway, neon-expressway).",
+          "maxLength": 32
+        },
+        "racerTag": {
+          "type": "string",
+          "description": "Public racer callsign.",
+          "maxLength": 20,
+          "pattern": "^[A-Za-z0-9 _-]{2,20}$"
+        },
+        "avatarId": {
+          "type": "string",
+          "description": "Selected emblem icon ID.",
+          "maxLength": 24
+        },
+        "bikeName": {
+          "type": "string",
+          "description": "Superbike used for the record.",
+          "maxLength": 40
+        },
+        "bestScore": {
+          "type": "number",
+          "description": "Highest single-run score on this stage."
+        },
+        "bestTime": {
+          "type": "number",
+          "description": "Fastest finish time in seconds on this stage."
+        },
+        "bestRank": {
+          "type": "number",
+          "description": "Best finishing position (1-12)."
+        },
+        "stars": {
+          "type": "number",
+          "description": "Stars earned on this stage (0-3)."
+        },
+        "grade": {
+          "type": "string",
+          "description": "Best arcade grade (S, A, B, C).",
+          "maxLength": 2
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Last updated epoch timestamp in ms."
+        }
+      },
+      "required": [
+        "ownerId",
+        "stageId",
+        "racerTag",
+        "avatarId",
+        "bikeName",
+        "bestScore",
+        "bestTime",
+        "bestRank",
+        "stars",
+        "grade",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/profiles/{uid}": {
+      "schema": "RacerProfile",
+      "description": "Private owner-only racer profile, garage, liveries, achievements, and career progression."
+    },
+    "/leaderboards/{uid}": {
+      "schema": "LeaderboardEntry",
+      "description": "Public global racer leaderboard ranked by totalPoints and bestRunScore."
+    },
+    "/stage_records/{recordId}": {
+      "schema": "StageRecordEntry",
+      "description": "Public per-stage high scores and fastest finish times (keyed by stageId_uid)."
+    }
+  }
+}

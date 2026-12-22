@@ -1,11 +1,26 @@
+import { User } from 'firebase/auth';
 import { BIKE_CATALOG, LIVERY_CATALOG } from '../data/bikes';
+import { ACHIEVEMENTS, AVATAR_OPTIONS, sanitizeRacerTag } from '../data/progression';
 import { STAGES } from '../data/stages';
+import {
+  auth,
+  fetchGlobalLeaderboard,
+  fetchStageLeaderboard,
+  getStandaloneUrl,
+  signInWithGoogle,
+  signOutUser,
+  subscribeToAuth
+} from '../engine/firebase';
 import { RoadRash3DGame } from '../engine/RoadRash3DGame';
 import { GameMode, HUDTelemetry } from '../types';
 
 export class UIManager {
   private game: RoadRash3DGame;
   private resetArmed: boolean = false;
+  private currentUser: User | null = null;
+  private selectedAvatarDraft: string = 'flame';
+  private activeLbTab: 'totalPoints' | 'bestRunScore' | 'stage' = 'totalPoints';
+  private activeLbStageId: string = STAGES[0].id;
 
   // Sections
   private titleScreen = document.getElementById('title-screen')!;
@@ -14,9 +29,12 @@ export class UIManager {
   private countdownOverlay = document.getElementById('countdown-overlay')!;
   private pauseOverlay = document.getElementById('pause-overlay')!;
   private endOverlay = document.getElementById('end-overlay')!;
+  private profileModal = document.getElementById('profile-modal')!;
+  private leaderboardModal = document.getElementById('leaderboard-modal')!;
   private calloutLayer = document.getElementById('callout-layer')!;
   private nitroVignette = document.getElementById('nitro-vignette')!;
   private combatFlash = document.getElementById('combat-flash')!;
+  private authAlert = document.getElementById('auth-alert')!;
   private speedCanvas = document.getElementById('speed-lines-canvas') as HTMLCanvasElement;
   private speedCtx: CanvasRenderingContext2D;
   private speedPhase = 0;
@@ -27,7 +45,62 @@ export class UIManager {
     this.resizeSpeedCanvas();
     window.addEventListener('resize', () => this.resizeSpeedCanvas());
     this.bindEvents();
+    this.bindAuthLifecycle();
     this.renderTitleUI();
+  }
+
+  private bindAuthLifecycle() {
+    subscribeToAuth(async (user) => {
+      this.currentUser = user;
+      if (user) {
+        this.hideAuthAlert();
+        await this.game.career.loadForSignedInUser(user.uid, user.displayName);
+        this.renderTitleUI();
+        if (!this.profileModal.classList.contains('hidden')) this.renderProfileModal();
+        if (!this.leaderboardModal.classList.contains('hidden')) void this.renderLeaderboardModal();
+      } else {
+        this.game.career.onSignOut();
+        this.renderTitleUI();
+      }
+    });
+  }
+
+  private showAuthAlert(message: string, standaloneUrl?: string) {
+    this.authAlert.innerHTML = '';
+    const span = document.createElement('span');
+    span.textContent = message;
+    this.authAlert.appendChild(span);
+    if (standaloneUrl) {
+      const link = document.createElement('a');
+      link.href = standaloneUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Open in Browser to Sign In';
+      this.authAlert.appendChild(link);
+    }
+    this.authAlert.classList.remove('hidden');
+  }
+
+  private hideAuthAlert() {
+    this.authAlert.classList.add('hidden');
+    this.authAlert.innerHTML = '';
+  }
+
+  private async triggerGoogleSignIn(onSuccess?: () => Promise<void> | void) {
+    const res = await signInWithGoogle();
+    if (res.user) {
+      this.hideAuthAlert();
+      await this.game.career.loadForSignedInUser(res.user.uid, res.user.displayName);
+      this.renderTitleUI();
+      if (onSuccess) await onSuccess();
+    } else if (res.error) {
+      this.showAuthAlert(
+        res.needsStandaloneBrowser
+          ? 'Pop-up sign-in was blocked or opened in an embedded preview.'
+          : res.error,
+        res.needsStandaloneBrowser ? res.standaloneUrl || getStandaloneUrl() : undefined
+      );
+    }
   }
 
   private resizeSpeedCanvas() {
@@ -44,7 +117,13 @@ export class UIManager {
     if (t.mode !== 'RACING') return;
     const intensity = Math.max(
       0,
-      Math.min(1, (t.speedMph - 108) / 72 + (t.nitroActive ? 0.55 : 0) + (t.drafting ? 0.25 : 0))
+      Math.min(
+        1,
+        (t.speedMph - 108) / 72 +
+          (t.nitroActive ? 0.55 : 0) +
+          (t.starFrenzyActive ? 0.45 : 0) +
+          (t.drafting ? 0.25 : 0)
+      )
     );
     if (intensity <= 0.02) return;
 
@@ -58,8 +137,8 @@ export class UIManager {
     ctx.lineCap = 'round';
     for (let i = 0; i < lineCount; i++) {
       const seed = i * 2.39996 + Math.floor(this.speedPhase * 0.65) * 0.41;
-      const angle = (seed % (Math.PI * 2));
-      const jitter = ((Math.sin(seed * 7.13) + 1) * 0.5);
+      const angle = seed % (Math.PI * 2);
+      const jitter = (Math.sin(seed * 7.13) + 1) * 0.5;
       const innerR = maxR * (0.56 + jitter * 0.18 - (t.nitroActive ? 0.06 : 0));
       const len = maxR * (0.14 + intensity * 0.22 + jitter * 0.08);
       const outerR = innerR + len;
@@ -70,20 +149,29 @@ export class UIManager {
       const y1 = cy + Math.sin(angle) * outerR * 0.72;
 
       const alpha = (0.1 + intensity * 0.34) * (0.45 + jitter * 0.55);
-      ctx.strokeStyle = t.nitroActive
-        ? i % 3 === 0
-          ? `rgba(0, 229, 255, ${alpha})`
-          : `rgba(255, 255, 255, ${alpha * 0.9})`
-        : t.drafting
-          ? `rgba(255, 213, 79, ${alpha})`
-          : `rgba(255, 255, 255, ${alpha * 0.75})`;
-      ctx.lineWidth = t.nitroActive ? 1.8 + jitter * 1.6 : 1.1 + jitter * 1.1;
+      ctx.strokeStyle = t.starFrenzyActive
+        ? `rgba(253, 224, 71, ${alpha})`
+        : t.nitroActive
+          ? i % 3 === 0
+            ? `rgba(0, 229, 255, ${alpha})`
+            : `rgba(255, 255, 255, ${alpha * 0.9})`
+          : t.drafting
+            ? `rgba(255, 213, 79, ${alpha})`
+            : `rgba(255, 255, 255, ${alpha * 0.75})`;
+      ctx.lineWidth = t.nitroActive || t.starFrenzyActive ? 1.8 + jitter * 1.6 : 1.1 + jitter * 1.1;
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  private isModalOpen(): boolean {
+    return (
+      !this.profileModal.classList.contains('hidden') ||
+      !this.leaderboardModal.classList.contains('hidden')
+    );
   }
 
   private bindEvents() {
@@ -110,6 +198,75 @@ export class UIManager {
       }
     });
 
+    // Google Sign-In / Profile / Leaderboard triggers
+    document.getElementById('btn-google-auth')?.addEventListener('click', () => {
+      if (this.currentUser) {
+        this.openProfileModal();
+      } else {
+        void this.triggerGoogleSignIn();
+      }
+    });
+    document.getElementById('btn-open-profile')?.addEventListener('click', () => this.openProfileModal());
+    document.getElementById('btn-close-profile')?.addEventListener('click', () => {
+      this.profileModal.classList.add('hidden');
+    });
+    document.getElementById('btn-save-profile')?.addEventListener('click', async () => {
+      const input = document.getElementById('input-racer-tag') as HTMLInputElement;
+      const msg = document.getElementById('profile-status-msg')!;
+      const tag = sanitizeRacerTag(input.value);
+      input.value = tag;
+
+      // Deferred sign-in on save: prompt Google Sign-In first when unauthenticated!
+      if (!auth.currentUser) {
+        msg.textContent = 'Signing in with Google to save profile...';
+        await this.triggerGoogleSignIn(async () => {
+          const ok = await this.game.career.updateProfileIdentity(tag, this.selectedAvatarDraft);
+          msg.textContent = ok ? '✓ Profile saved & synced!' : 'Save failed — check connection.';
+          this.renderTitleUI();
+          this.renderProfileModal();
+        });
+        return;
+      }
+
+      msg.textContent = 'Saving...';
+      const ok = await this.game.career.updateProfileIdentity(tag, this.selectedAvatarDraft);
+      msg.textContent = ok ? '✓ Profile saved & synced!' : `Error: ${this.game.career.lastSyncError || 'Could not save'}`;
+      this.renderTitleUI();
+      this.renderProfileModal();
+    });
+    document.getElementById('btn-profile-signout')?.addEventListener('click', async () => {
+      await signOutUser();
+      this.profileModal.classList.add('hidden');
+      this.renderTitleUI();
+    });
+
+    document.getElementById('btn-open-leaderboard')?.addEventListener('click', () => {
+      void this.openLeaderboardModal();
+    });
+    document.getElementById('btn-end-leaderboard')?.addEventListener('click', () => {
+      void this.openLeaderboardModal();
+    });
+    document.getElementById('btn-close-leaderboard')?.addEventListener('click', () => {
+      this.leaderboardModal.classList.add('hidden');
+    });
+    document.querySelectorAll('.lb-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = (btn as HTMLElement).dataset.tab as 'totalPoints' | 'bestRunScore' | 'stage';
+        this.activeLbTab = tab;
+        document.querySelectorAll('.lb-tab').forEach((b) => b.classList.toggle('active', b === btn));
+        void this.renderLeaderboardModal();
+      });
+    });
+
+    document.getElementById('btn-end-signin')?.addEventListener('click', () => {
+      void this.triggerGoogleSignIn(async () => {
+        const stageId = STAGES[this.game.selectedStageIndex]?.id;
+        await this.game.career.syncToCloud(stageId);
+        document.getElementById('end-auth-cta')?.classList.add('hidden');
+        this.showCallout('PROFILE & SCORE SAVED!', 'green');
+      });
+    });
+
     document.getElementById('btn-mute')?.addEventListener('click', () => {
       const muted = this.game.toggleMute();
       const btn = document.getElementById('btn-mute')!;
@@ -127,8 +284,17 @@ export class UIManager {
     });
     document.getElementById('btn-end-stages')?.addEventListener('click', () => this.game.returnToTitle());
 
-    // Keyboard shortcuts for Title & 3D Garage menus
+    // Keyboard shortcuts for Title & 3D Garage menus (paused when a text input or modal is open!)
     window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.isModalOpen()) {
+        this.profileModal.classList.add('hidden');
+        this.leaderboardModal.classList.add('hidden');
+        return;
+      }
+      if (this.isModalOpen()) return;
+      const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
       if (this.game.mode === 'TITLE') {
         if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') {
           this.game.selectStage(this.game.selectedStageIndex - 1);
@@ -139,6 +305,8 @@ export class UIManager {
         } else if (e.key.toLowerCase() === 'b') {
           this.game.openGarage();
           this.renderGarageUI();
+        } else if (e.key.toLowerCase() === 'l') {
+          void this.openLeaderboardModal();
         } else if (e.key === 'Enter' || e.key === ' ') {
           this.game.startRace();
         }
@@ -162,10 +330,218 @@ export class UIManager {
     });
   }
 
+  private openProfileModal() {
+    this.selectedAvatarDraft = this.game.career.data.avatarId || 'flame';
+    this.profileModal.classList.remove('hidden');
+    this.renderProfileModal();
+  }
+
+  private renderProfileModal() {
+    const c = this.game.career.data;
+    const lvl = this.game.career.getLevelInfo();
+    const av = AVATAR_OPTIONS.find((a) => a.id === this.selectedAvatarDraft) || AVATAR_OPTIONS[0];
+
+    const bigAv = document.getElementById('profile-big-avatar')!;
+    bigAv.textContent = av.icon;
+    bigAv.style.background = av.bg;
+
+    document.getElementById('profile-title-text')!.textContent = lvl.title;
+    document.getElementById('profile-lvl-badge')!.textContent = `LEVEL ${lvl.level}`;
+    document.getElementById('profile-xp-text')!.textContent = `${c.xp.toLocaleString()} XP`;
+    (document.getElementById('profile-xp-bar') as HTMLElement).style.width = `${lvl.progressPct}%`;
+
+    const input = document.getElementById('input-racer-tag') as HTMLInputElement;
+    if (document.activeElement !== input) input.value = c.racerTag;
+
+    const avGrid = document.getElementById('profile-avatar-grid')!;
+    avGrid.innerHTML = '';
+    AVATAR_OPTIONS.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.className = `avatar-choice ${opt.id === this.selectedAvatarDraft ? 'active' : ''}`;
+      btn.style.background = opt.bg;
+      btn.title = opt.label;
+      btn.textContent = opt.icon;
+      btn.addEventListener('click', () => {
+        this.selectedAvatarDraft = opt.id;
+        this.renderProfileModal();
+      });
+      avGrid.appendChild(btn);
+    });
+
+    const statsEl = document.getElementById('profile-career-stats')!;
+    statsEl.innerHTML = `
+      <div class="mini-stat-card"><span>ALL-TIME POINTS</span><strong>${c.totalPoints.toLocaleString()}</strong></div>
+      <div class="mini-stat-card"><span>BEST SINGLE RUN</span><strong>${c.bestRunScore.toLocaleString()}</strong></div>
+      <div class="mini-stat-card"><span>TOTAL STARS</span><strong>★ ${this.game.career.getTotalStars()} / ${STAGES.length * 3}</strong></div>
+      <div class="mini-stat-card"><span>1ST PLACE WINS</span><strong>${c.totalWins}</strong></div>
+      <div class="mini-stat-card"><span>NEAR MISSES</span><strong>${c.totalNearMisses}</strong></div>
+      <div class="mini-stat-card"><span>TOP SPEED</span><strong>${c.topSpeedMph} MPH</strong></div>
+    `;
+
+    const saveBtn = document.getElementById('btn-save-profile')!;
+    saveBtn.textContent = this.currentUser ? 'SAVE PROFILE' : 'SIGN IN WITH GOOGLE & SAVE';
+    document.getElementById('btn-profile-signout')!.classList.toggle('hidden', !this.currentUser);
+
+    // Achievements grid (12 badges!)
+    const unlockedCount = c.unlockedAchievements.length;
+    document.getElementById('achievements-count')!.textContent = `${unlockedCount} / ${ACHIEVEMENTS.length} UNLOCKED`;
+    const listEl = document.getElementById('achievements-list')!;
+    listEl.innerHTML = '';
+    ACHIEVEMENTS.forEach((a) => {
+      const unlocked = c.unlockedAchievements.includes(a.id);
+      const card = document.createElement('div');
+      card.className = `ach-card ${unlocked ? 'unlocked' : ''}`;
+      card.innerHTML = `
+        <div class="ach-icon">${a.icon}</div>
+        <div class="ach-meta">
+          <strong>${unlocked ? '✓ ' : ''}${a.name}</strong>
+          <p>${a.description}</p>
+          <span class="ach-reward">+$${a.rewardCash} • +${a.rewardXp} XP</span>
+        </div>
+      `;
+      listEl.appendChild(card);
+    });
+  }
+
+  private async openLeaderboardModal() {
+    this.leaderboardModal.classList.remove('hidden');
+    await this.renderLeaderboardModal();
+  }
+
+  private async renderLeaderboardModal() {
+    const picker = document.getElementById('lb-stage-picker')!;
+    const body = document.getElementById('lb-body')!;
+
+    if (this.activeLbTab === 'stage') {
+      picker.classList.remove('hidden');
+      picker.innerHTML = '';
+      STAGES.forEach((st) => {
+        const pill = document.createElement('button');
+        pill.className = `lb-stage-pill ${st.id === this.activeLbStageId ? 'active' : ''}`;
+        pill.textContent = st.name;
+        pill.addEventListener('click', () => {
+          this.activeLbStageId = st.id;
+          void this.renderLeaderboardModal();
+        });
+        picker.appendChild(pill);
+      });
+    } else {
+      picker.classList.add('hidden');
+    }
+
+    // Never fire unauthenticated Firestore reads on public load!
+    if (!auth.currentUser) {
+      body.innerHTML = `
+        <div class="lb-empty">
+          <p>Sign in with your Google account to view worldwide rankings and post your personal bests to the Global Leaderboard.</p>
+          <button id="btn-lb-signin" class="btn btn-google">SIGN IN WITH GOOGLE</button>
+        </div>
+      `;
+      document.getElementById('btn-lb-signin')?.addEventListener('click', () => {
+        void this.triggerGoogleSignIn(() => this.renderLeaderboardModal());
+      });
+      return;
+    }
+
+    body.innerHTML = `<div class="lb-empty"><p>Loading worldwide rankings...</p></div>`;
+
+    try {
+      const myUid = auth.currentUser.uid;
+      if (this.activeLbTab === 'stage') {
+        const rows = await fetchStageLeaderboard(this.activeLbStageId);
+        if (rows.length === 0) {
+          body.innerHTML = `<div class="lb-empty"><p>No records posted on this stage yet — finish a race to claim #1!</p></div>`;
+          return;
+        }
+        body.innerHTML = `
+          <table class="lb-table">
+            <thead>
+              <tr><th>#</th><th>RACER</th><th>BIKE</th><th>STARS</th><th>BEST SCORE</th><th>TIME</th></tr>
+            </thead>
+            <tbody>
+              ${rows
+                .map((r, i) => {
+                  const av = AVATAR_OPTIONS.find((a) => a.id === r.avatarId) || AVATAR_OPTIONS[0];
+                  const starsStr = '★'.repeat(r.stars) + '☆'.repeat(Math.max(0, 3 - r.stars));
+                  return `
+                    <tr class="${r.ownerId === myUid ? 'me' : ''}">
+                      <td><strong>#${i + 1}</strong></td>
+                      <td>
+                        <div class="lb-racer">
+                          <span class="avatar-dot" style="background:${av.bg}">${av.icon}</span>
+                          <div><strong>${this.escapeHtml(r.racerTag)}</strong><small>GRADE ${r.grade}</small></div>
+                        </div>
+                      </td>
+                      <td>${this.escapeHtml(r.bikeName)}</td>
+                      <td class="stage-stars">${starsStr}</td>
+                      <td><strong>${r.bestScore.toLocaleString()}</strong></td>
+                      <td>${this.formatTime(r.bestTime)}</td>
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        `;
+      } else {
+        const rows = await fetchGlobalLeaderboard(this.activeLbTab);
+        if (rows.length === 0) {
+          body.innerHTML = `<div class="lb-empty"><p>No racers on the leaderboard yet — complete a race to take #1!</p></div>`;
+          return;
+        }
+        body.innerHTML = `
+          <table class="lb-table">
+            <thead>
+              <tr><th>#</th><th>RACER</th><th>BIKE</th><th>STARS</th><th>BADGES</th><th>${
+                this.activeLbTab === 'totalPoints' ? 'ALL-TIME PTS' : 'BEST RUN'
+              }</th></tr>
+            </thead>
+            <tbody>
+              ${rows
+                .map((r, i) => {
+                  const av = AVATAR_OPTIONS.find((a) => a.id === r.avatarId) || AVATAR_OPTIONS[0];
+                  const metric = this.activeLbTab === 'totalPoints' ? r.totalPoints : r.bestRunScore;
+                  return `
+                    <tr class="${r.ownerId === myUid ? 'me' : ''}">
+                      <td><strong>#${i + 1}</strong></td>
+                      <td>
+                        <div class="lb-racer">
+                          <span class="avatar-dot" style="background:${av.bg}">${av.icon}</span>
+                          <div><strong>${this.escapeHtml(r.racerTag)}</strong><small>LVL ${r.level} • ${this.escapeHtml(r.title)}</small></div>
+                        </div>
+                      </td>
+                      <td>${this.escapeHtml(r.bikeName)}</td>
+                      <td class="stage-stars">★ ${r.totalStars}</td>
+                      <td>🏅 ${r.achievementCount}/${ACHIEVEMENTS.length}</td>
+                      <td><strong>${metric.toLocaleString()}</strong></td>
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        `;
+      }
+    } catch (err) {
+      body.innerHTML = `<div class="lb-empty"><p>Could not load rankings right now. Please try again in a moment.</p></div>`;
+      console.error(err);
+    }
+  }
+
+  private escapeHtml(str: string): string {
+    return str.replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m] || m));
+  }
+
   public onModeChanged(mode: GameMode) {
     this.titleScreen.classList.toggle('hidden', mode !== 'TITLE');
     this.garageScreen.classList.toggle('hidden', mode !== 'GARAGE');
-    const inRace = mode === 'COUNTDOWN' || mode === 'RACING' || mode === 'PAUSED' || mode === 'FINISHED' || mode === 'BUSTED' || mode === 'WRECKED';
+    const inRace =
+      mode === 'COUNTDOWN' ||
+      mode === 'RACING' ||
+      mode === 'PAUSED' ||
+      mode === 'FINISHED' ||
+      mode === 'BUSTED' ||
+      mode === 'WRECKED';
     this.raceHud.classList.toggle('hidden', !inRace);
     this.countdownOverlay.classList.toggle('hidden', mode !== 'COUNTDOWN');
     this.pauseOverlay.classList.toggle('hidden', mode !== 'PAUSED');
@@ -197,26 +573,41 @@ export class UIManager {
   public renderTitleUI() {
     const career = this.game.career.data;
     const equipped = this.game.career.getEquippedBike();
-    const qualCount = STAGES.filter((s) => career.records[s.id]?.qualified).length;
+    const lvl = this.game.career.getLevelInfo();
+    const av = AVATAR_OPTIONS.find((a) => a.id === career.avatarId) || AVATAR_OPTIONS[0];
+    const totalStars = this.game.career.getTotalStars();
 
+    const avEl = document.getElementById('title-avatar')!;
+    avEl.textContent = av.icon;
+    avEl.style.background = av.bg;
+    document.getElementById('title-racer-tag')!.textContent = career.racerTag;
+    document.getElementById('title-level-label')!.textContent = `LVL ${lvl.level} • ${lvl.title}`;
     document.getElementById('title-cash')!.textContent = `$${career.cash.toLocaleString()}`;
+    document.getElementById('title-stars')!.textContent = `★ ${totalStars}/${STAGES.length * 3}`;
     document.getElementById('title-bike')!.textContent = equipped.name;
-    document.getElementById('title-qual')!.textContent =
-      qualCount === STAGES.length ? `★ ${qualCount}/${STAGES.length} CHAMP` : `${qualCount}/${STAGES.length}`;
+
+    const authBtn = document.getElementById('btn-google-auth')!;
+    if (this.currentUser) {
+      authBtn.textContent = `✓ ${career.racerTag}`;
+      authBtn.classList.add('signed-in');
+    } else {
+      authBtn.textContent = 'SIGN IN WITH GOOGLE';
+      authBtn.classList.remove('signed-in');
+    }
 
     const cardsEl = document.getElementById('stage-cards')!;
     cardsEl.innerHTML = '';
     STAGES.forEach((stage, idx) => {
       const rec = career.records[stage.id];
+      const stars = rec?.stars || 0;
+      const starStr = stars > 0 ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : stage.timeOfDay;
       const card = document.createElement('button');
       card.className = `stage-card ${idx === this.game.selectedStageIndex ? 'active' : ''}`;
       card.innerHTML = `
         <div class="stage-swatch" style="background:linear-gradient(90deg, ${stage.palette.skyTop}, ${stage.palette.skyHorizon}, ${stage.palette.curbPrimary})"></div>
         <div class="lvl"><span>LVL ${stage.level}</span><span>$${stage.firstPlacePrize.toLocaleString()}</span></div>
         <div class="sname">${stage.name}</div>
-        <div class="smeta ${rec?.qualified ? 'qualified' : ''}">
-          ${rec?.qualified ? `★ BEST #${rec.bestRank}` : `${stage.timeOfDay}`}
-        </div>
+        <div class="smeta ${stars > 0 ? 'stage-stars' : ''}">${starStr}</div>
       `;
       card.addEventListener('click', () => {
         this.game.selectStage(idx);
@@ -239,7 +630,9 @@ export class UIManager {
         <div class="prize-val">1ST PRIZE: $${sel.firstPlacePrize.toLocaleString()}</div>
         <div class="small">TRAFFIC: ${sel.trafficCount} • POLICE: ${sel.policeCount}</div>
         <div class="small">${
-          rec ? `PERSONAL BEST: #${rec.bestRank} (${this.formatTime(rec.bestTime)})` : 'FINISH TOP 3 TO QUALIFY'
+          rec
+            ? `BEST: #${rec.bestRank} • ${(rec.bestScore || 0).toLocaleString()} PTS (${rec.grade || 'B'})`
+            : 'FINISH TOP 3 & CHAIN COMBOS FOR 3 STARS'
         }</div>
       </div>
     `;
@@ -375,6 +768,15 @@ export class UIManager {
     document.getElementById('hud-remaining')!.textContent = `${t.remainingMiles.toFixed(2)} MI`;
     (document.getElementById('hud-progress') as HTMLElement).style.width = `${(t.progress * 100).toFixed(1)}%`;
 
+    // Live Arcade Score, Combo Multiplier & Counters
+    document.getElementById('hud-score')!.textContent = t.score.toLocaleString();
+    document.getElementById('hud-combo-mult')!.textContent = `x${t.combo}`;
+    document.getElementById('hud-combo-label')!.textContent = t.comboLabel || (t.combo > 1 ? 'COMBO!' : 'CHAIN');
+    (document.getElementById('hud-combo-fill') as HTMLElement).style.width = `${Math.round(t.comboTimerPct * 100)}%`;
+    document.getElementById('hud-combo-box')!.classList.toggle('hot', t.combo >= 3);
+    document.getElementById('hud-coins')!.textContent = `${t.coinsCollected}`;
+    document.getElementById('hud-nearmiss')!.textContent = `${t.nearMisses}`;
+
     document.getElementById('hud-weapon')!.textContent = t.weapon === 'none' ? 'FIST' : t.weapon.toUpperCase();
     document.getElementById('hud-time')!.textContent = this.formatTime(t.raceTime);
     document.getElementById('hud-cam')!.textContent = t.cameraMode;
@@ -415,10 +817,12 @@ export class UIManager {
     }
 
     document.getElementById('police-banner')!.classList.toggle('hidden', !t.policeChasing);
-    document.getElementById('draft-badge')!.classList.toggle('hidden', !t.drafting || t.policeChasing);
+    document.getElementById('star-badge')?.classList.toggle('hidden', !t.starFrenzyActive);
+    document.getElementById('shield-badge')?.classList.toggle('hidden', !t.shieldActive || t.starFrenzyActive);
+    document.getElementById('draft-badge')!.classList.toggle('hidden', !t.drafting || t.policeChasing || t.starFrenzyActive);
     document
       .getElementById('wheelie-badge')
-      ?.classList.toggle('hidden', !t.wheelieActive || t.policeChasing || t.drafting);
+      ?.classList.toggle('hidden', !t.wheelieActive || t.policeChasing || t.drafting || t.starFrenzyActive);
 
     // Live Rearview Mirrors (dynamically tinted to match active biome sky & ground + sculpted silhouettes!)
     const leftBox = document.getElementById('mirror-left-blips')!;
@@ -447,6 +851,15 @@ export class UIManager {
   private renderEndScreen(t: HUDTelemetry) {
     const heading = document.getElementById('end-heading')!;
     const sub = document.getElementById('end-subtitle')!;
+    const starsBox = document.getElementById('end-stars-grade')!;
+
+    if (t.payout) {
+      const starsStr = '★'.repeat(t.payout.stars) + '☆'.repeat(3 - t.payout.stars);
+      starsBox.innerHTML = `<span class="end-stars">${starsStr}</span><span class="end-grade">${t.payout.grade}</span>`;
+    } else {
+      starsBox.innerHTML = '';
+    }
+
     if (t.mode === 'BUSTED') {
       heading.textContent = 'BUSTED!';
       heading.style.color = '#ff4d4f';
@@ -462,12 +875,27 @@ export class UIManager {
         t.rank <= 3 ? '★ QUALIFIED! PODIUM FINISH! ★' : 'Finish in the Top 3 to qualify on this stage.';
     }
 
+    // Newly Unlocked Achievements banner!
+    const achBox = document.getElementById('end-achievements')!;
+    if (t.payout && t.payout.newlyUnlockedAchievements.length > 0) {
+      achBox.classList.remove('hidden');
+      achBox.innerHTML = t.payout.newlyUnlockedAchievements
+        .map((id) => {
+          const def = ACHIEVEMENTS.find((a) => a.id === id);
+          return def ? `<div>🏅 ACHIEVEMENT UNLOCKED: ${def.icon} ${def.name} (+$${def.rewardCash} • +${def.rewardXp} XP)</div>` : '';
+        })
+        .join('');
+    } else {
+      achBox.classList.add('hidden');
+      achBox.innerHTML = '';
+    }
+
     document.getElementById('end-stats')!.innerHTML = `
       <div class="ledger-row"><span>STAGE</span><strong>${t.stage.name}</strong></div>
       <div class="ledger-row"><span>POSITION</span><strong class="${t.rank <= 3 ? 'gold' : ''}">${t.rank} / ${t.totalRacers}</strong></div>
-      <div class="ledger-row"><span>RACE TIME</span><strong>${this.formatTime(t.raceTime)}</strong></div>
-      <div class="ledger-row"><span>TOP SPEED</span><strong>${t.topSpeedMph} MPH</strong></div>
-      <div class="ledger-row"><span>RIVAL KNOCKDOWNS</span><strong>${t.knockdowns}</strong></div>
+      <div class="ledger-row"><span>ARCADE SCORE</span><strong class="gold">${(t.payout?.runScore ?? t.score).toLocaleString()} PTS</strong></div>
+      <div class="ledger-row"><span>COMBO / COINS / NEAR MISS</span><strong>x${t.payout?.maxCombo ?? 1} • 🪙${t.payout?.coinsCollected ?? 0} • 💨${t.payout?.nearMisses ?? 0}</strong></div>
+      <div class="ledger-row"><span>TIME / TOP SPEED</span><strong>${this.formatTime(t.raceTime)} • ${t.topSpeedMph} MPH</strong></div>
     `;
 
     const payEl = document.getElementById('end-payout')!;
@@ -477,17 +905,26 @@ export class UIManager {
       if (p.racePrize > 0) {
         lines.push(`<div class="ledger-row"><span>RACE PRIZE PURSE</span><strong class="pos">+$${p.racePrize.toLocaleString()}</strong></div>`);
       }
+      if (p.scoreBonusCash > 0) {
+        lines.push(`<div class="ledger-row"><span>ARCADE SCORE BONUS</span><strong class="pos">+$${p.scoreBonusCash.toLocaleString()}</strong></div>`);
+      }
       if (p.knockdownBonus > 0) {
         lines.push(`<div class="ledger-row"><span>KNOCKDOWN BONUS</span><strong class="pos">+$${p.knockdownBonus.toLocaleString()}</strong></div>`);
+      }
+      if (p.achievementCash > 0) {
+        lines.push(`<div class="ledger-row"><span>ACHIEVEMENT REWARDS</span><strong class="pos">+$${p.achievementCash.toLocaleString()}</strong></div>`);
       }
       if (p.fineLabel) {
         lines.push(`<div class="ledger-row"><span>${p.fineLabel}</span><strong class="neg">${p.fineAmount > 0 ? `-$${p.fineAmount.toLocaleString()}` : '$0'}</strong></div>`);
       }
+      lines.push(`<div class="ledger-row"><span>XP EARNED</span><strong class="pos">+${p.xpEarned.toLocaleString()} XP</strong></div>`);
       lines.push(`<div class="ledger-row"><span>TOTAL CAREER CASH</span><strong class="gold">$${p.newCash.toLocaleString()}</strong></div>`);
       payEl.innerHTML = lines.join('');
     } else {
       payEl.innerHTML = '';
     }
+
+    document.getElementById('end-auth-cta')?.classList.toggle('hidden', Boolean(auth.currentUser));
   }
 
   private formatTime(sec: number): string {
