@@ -560,9 +560,11 @@ export class UIManager {
     const el = document.createElement('div');
     el.className = `callout ${tone}`;
     el.textContent = text;
-    this.calloutLayer.innerHTML = '';
+    while (this.calloutLayer.children.length >= 3) {
+      this.calloutLayer.firstElementChild?.remove();
+    }
     this.calloutLayer.appendChild(el);
-    window.setTimeout(() => el.remove(), 1100);
+    window.setTimeout(() => el.remove(), 1180);
   }
 
   private setGarageToast(msg: string) {
