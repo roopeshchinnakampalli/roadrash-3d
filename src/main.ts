@@ -38,7 +38,7 @@ function show(next: Screen) {
   input.enabled = next === 'race' || next === 'paused';
   if (next !== 'race') input.release();
   document.body.classList.toggle('light', place().lightText && next !== 'garage');
-  document.body.classList.toggle('night', place().id === 'reef' || place().id === 'storm');
+  document.body.classList.toggle('night', place().id === 'reef');
   document.querySelectorAll('[data-shells]').forEach((e) => (e.textContent = save.shells.toLocaleString('en-US')));
 }
 
