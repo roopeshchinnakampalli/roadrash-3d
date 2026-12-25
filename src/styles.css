@@ -103,6 +103,7 @@ body.light #route .crest { fill: #7fe3da; }
 #dots circle { stroke: none; }
 #me { fill: var(--coral); stroke: #fff; stroke-width: 3; }
 #tide-text { font-variant-numeric: tabular-nums; }
+body.light #route:not(.near) #tide-text { text-shadow: 0 0 10px rgb(10 30 50 / 0.75); }
 #route.near #tide-text { display: inline-block; margin-top: 3px; padding: 3px 14px; border-radius: 99px; background: var(--coral); color: var(--coral-ink); font-weight: 700; }
 #pause { position: absolute; right: var(--right); top: calc(var(--top) - 4px); }
 #surge, #shove { position: absolute; padding: 0; border-radius: 50%; display: grid; place-content: center; justify-items: center; gap: 2px; font-size: calc(15px * var(--unit)); touch-action: none; }

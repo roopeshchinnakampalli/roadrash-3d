@@ -326,7 +326,7 @@ export class World {
       k.limb(prev, p, r * (1.05 - j * 0.09), 0x2f5c3f, r * (0.96 - j * 0.09), 6);
       for (const s of [-1, 1]) {
         const a = j * 2.4 + (s > 0 ? 0 : 2.6);
-        k.add(new THREE.SphereGeometry(1, 8, 5), j % 2 ? 0x4d9a5c : 0xa4bd55, [p[0] + Math.cos(a) * 0.62, p[1] - 0.1, p[2] + Math.sin(a) * 0.62], [0.3, -a, -0.35], [0.75, 0.06, 0.26]);
+        k.add(new THREE.SphereGeometry(1, 6, 4), j % 2 ? 0x4d9a5c : 0xa4bd55, [p[0] + Math.cos(a) * 0.62, p[1] - 0.1, p[2] + Math.sin(a) * 0.62], [0.3, -a, -0.35], [0.75, 0.06, 0.26]);
       }
       prev = p;
     }
@@ -372,7 +372,7 @@ export class World {
     } else if (place.props === 'kelp') {
       const k = new Kit();
       this.kelpStalk(k, 9, 0.17);
-      this.scatter(k.build(), this.solid, beside(460, 1.6, 26, 0.8, 2.2).map((p) => ({ ...p, tall: 0.9 + rnd() * 0.5 })));
+      this.scatter(k.build(), this.solid, beside(360, 1.6, 26, 0.8, 2.2).map((p) => ({ ...p, tall: 0.9 + rnd() * 0.5 })));
     } else if (place.props === 'pier') {
       const steel = new THREE.Color(place.top).lerp(new THREE.Color(place.fog), 0.15);
       const k = new Kit();

@@ -175,7 +175,7 @@ export class Stage {
       cam.position.set(base.x - 2.9 + drift, 1.5, base.z + 6.4);
       cam.lookAt(base.x + 0.1, 1.55, base.z);
     } else {
-      this.hero?.root.position.set(base.x + 1.7 * Math.min(1, this.width / this.height / 2.1), 0, base.z);
+      this.hero?.root.position.set(base.x + 1.7 - Math.max(0, 2.1 - this.width / this.height) * 1.35, 0, base.z);
       cam.fov = 38;
       cam.position.set(base.x - 2.1 + drift, 1.15, base.z + 5.8);
       cam.lookAt(base.x - 0.55, 1.9, base.z - 5.8);
