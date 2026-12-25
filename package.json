@@ -1,20 +1,22 @@
 {
-  "name": "roadrash-3d",
-  "version": "1.0.0",
+  "name": "ebbrunner",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Modern 3D browser remake of classic Road Rash built with Vite, TypeScript, and Three.js",
+  "description": "Ebbrunner: race motorbikes across the seabed before the tide comes back",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
-    "build:ios": "tsc --noEmit && vite build --mode ios && cap sync ios"
+    "balance": "esbuild tools/balance.ts --bundle --platform=node --outfile=node_modules/.cache/balance.cjs --log-level=error && node node_modules/.cache/balance.cjs",
+    "build:ios": "npm run build && cap sync ios"
   },
   "dependencies": {
     "@capacitor/core": "^8.7.2",
     "@capacitor/haptics": "^8.0.3",
     "@capacitor/ios": "^8.7.2",
-    "firebase": "^13.5.1",
+    "@fontsource-variable/figtree": "^5.3.1",
+    "@fontsource-variable/unbounded": "^5.3.1",
     "three": "^0.172.0"
   },
   "devDependencies": {

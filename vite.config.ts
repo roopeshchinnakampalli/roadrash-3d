@@ -1,25 +1,13 @@
-import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
   base: './',
-  resolve: {
-    alias:
-      mode === 'ios'
-        ? [
-            {
-              find: /^(?:\.|\.\.\/engine)\/firebase$/,
-              replacement: fileURLToPath(new URL('./src/engine/firebaseOffline.ts', import.meta.url))
-            }
-          ]
-        : []
-  },
   build: {
     target: 'es2022',
     sourcemap: false,
-    chunkSizeWarningLimit: 700
+    // Fonts travel inside the stylesheet, so the game also starts with no connection.
+    assetsInlineLimit: 80000,
+    chunkSizeWarningLimit: 1200
   },
-  server: {
-    port: 5173
-  }
-}));
+  server: { port: 5173 }
+});

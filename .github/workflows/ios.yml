@@ -34,9 +34,9 @@ jobs:
             xcrun simctl boot "$id"
             xcrun simctl bootstatus "$id" -b
             xcrun simctl install "$id" "$APP"
-            xcrun simctl launch "$id" app.throttlefeud.game
+            xcrun simctl launch "$id" app.ebbrunner.game
             sleep 25
-            xcrun simctl spawn "$id" launchctl list | grep app.throttlefeud.game
+            xcrun simctl spawn "$id" launchctl list | grep app.ebbrunner.game
             xcrun simctl io "$id" screenshot "shots/$kind.png"
             xcrun simctl shutdown "$id"
           done

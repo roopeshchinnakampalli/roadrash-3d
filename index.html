@@ -2,377 +2,100 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
-    <title>Throttle Feud</title>
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0f1a'/%3E%3Cpath d='M5 23h22l-4-11H9z' fill='%23ff2a85'/%3E%3Ccircle cx='16' cy='10' r='5' fill='%2300f0ff'/%3E%3C/svg%3E"
-    />
+    <title>Ebbrunner</title>
+    <meta name="claude:search" content="Ebbrunner is a 3D motorbike racing game. Riders race along a sandbar at low tide towards a lighthouse while a wave chases them. Players steer, shove rivals and use a speed surge, in five places with six bikes. An arcade racer for phone, tablet and keyboard." />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#2f8f9d" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232fa7a3'/%3E%3Cpath d='M0 24c6 0 6-5 11-5s6 5 11 5 5-3 10-3v11H0z' fill='%23fff3e2'/%3E%3Ccircle cx='21' cy='11' r='5' fill='%23ff5a3c'/%3E%3C/svg%3E" />
   </head>
-  <body>
-    <div id="app">
-      <div id="canvas-container"></div>
-      <canvas id="speed-lines-canvas"></canvas>
-      <div id="nitro-vignette"></div>
-      <div id="combat-flash"></div>
-      <div id="callout-layer"></div>
+  <body data-screen="home">
+    <div id="stage" aria-hidden="true"></div>
 
-      <!-- TITLE / STAGE SELECT OVERLAY -->
-      <section id="title-screen" class="overlay">
-        <header class="career-bar glass">
-          <div class="career-stats">
-            <button id="btn-open-profile" class="profile-chip" title="Open Racer Profile & Achievements">
-              <span id="title-avatar" class="avatar-dot">🔥</span>
-              <span class="profile-chip-meta">
-                <strong id="title-racer-tag">OUTLAW</strong>
-                <small id="title-level-label">LVL 1 • STREET ROOKIE</small>
-              </span>
-            </button>
-            <span class="pill cash">CASH <strong id="title-cash">$600</strong></span>
-            <span class="pill stars">STARS <strong id="title-stars">★ 0/15</strong></span>
-            <span class="pill bike">BIKE <strong id="title-bike">KESTREL 400</strong></span>
-          </div>
-          <div class="career-actions">
-            <button id="btn-open-leaderboard" class="btn btn-ghost">🏆 LEADERBOARD</button>
-            <button id="btn-open-garage" class="btn btn-accent">[B] 3D GARAGE</button>
-            <button id="btn-google-auth" class="btn btn-google">SIGN IN WITH GOOGLE</button>
-          </div>
-        </header>
-
-        <div id="auth-alert" class="auth-alert glass hidden" role="alert"></div>
-
-        <div class="hero-brand">
-          <div class="eyebrow">ARCADE SUPERBIKE RACING • COMBOS • ACHIEVEMENTS</div>
-          <h1>THROTTLE <span>FEUD</span></h1>
-        </div>
-
-        <div class="stage-picker-wrap">
-          <div id="stage-cards" class="stage-cards"></div>
-          <div id="stage-detail" class="stage-detail glass"></div>
-        </div>
-
-        <footer class="title-footer">
-          <button id="btn-start-race" class="btn btn-primary btn-lg">START RACE (ENTER)</button>
-          <div class="controls-strip glass">
-            <span><strong>↑/W</strong> Throttle</span>
-            <span><strong>↓</strong> Brake</span>
-            <span><strong>←/→</strong> Steer</span>
-            <span><strong>A/Z/Space</strong> Punch / Weapon</span>
-            <span><strong>S/X</strong> Kick</span>
-            <span><strong>Shift/N</strong> Nitro</span>
-            <span><strong>V</strong> Camera</span>
-            <span><strong>M</strong> Audio</span>
-            <span><strong>P</strong> Pause</span>
-          </div>
-        </footer>
-      </section>
-
-      <!-- 3D BIKE SHOP GARAGE OVERLAY -->
-      <section id="garage-screen" class="overlay hidden">
-        <header class="career-bar glass">
-          <div class="career-stats">
-            <span class="garage-title">★ 3D SUPERBIKE GARAGE</span>
-            <span class="pill cash">CASH <strong id="garage-cash">$600</strong></span>
-          </div>
-          <div class="career-actions">
-            <button id="btn-reset-career" class="btn btn-ghost">RESET SAVE</button>
-            <button id="btn-close-garage" class="btn btn-secondary">[ESC] BACK TO STAGES</button>
-          </div>
-        </header>
-
-        <div class="garage-body">
-          <div class="garage-spacer">
-            <div class="turntable-hint">DRAG TO ORBIT 360° • LIVE SHOWROOM</div>
-          </div>
-          <aside class="garage-panel glass">
-            <div id="garage-bike-tabs" class="garage-tabs"></div>
-            <div class="garage-spec-head">
-              <div>
-                <div id="garage-bike-class" class="eyebrow">CLASS C</div>
-                <h2 id="garage-bike-name">KESTREL 400</h2>
-              </div>
-              <div id="garage-bike-price" class="price-tag">EQUIPPED</div>
-            </div>
-            <p id="garage-bike-tagline" class="bike-tagline"></p>
-
-            <div class="livery-section">
-              <div class="livery-label"><span>PAINT &amp; FINISH</span><strong id="garage-livery-name">FACTORY</strong></div>
-              <div id="garage-liveries" class="livery-row"></div>
-            </div>
-
-            <div class="stat-list">
-              <div class="stat-row">
-                <div class="stat-meta"><span>TOP SPEED</span><strong id="stat-speed-val">146 MPH</strong></div>
-                <div class="bar"><div id="stat-speed-bar" class="bar-fill gold"></div></div>
-              </div>
-              <div class="stat-row">
-                <div class="stat-meta"><span>ACCELERATION</span><strong id="stat-accel-val">96%</strong></div>
-                <div class="bar"><div id="stat-accel-bar" class="bar-fill orange"></div></div>
-              </div>
-              <div class="stat-row">
-                <div class="stat-meta"><span>HANDLING</span><strong id="stat-hand-val">100%</strong></div>
-                <div class="bar"><div id="stat-hand-bar" class="bar-fill cyan"></div></div>
-              </div>
-              <div class="stat-row">
-                <div class="stat-meta"><span>BIKE ARMOR</span><strong id="stat-armor-val">100 HP</strong></div>
-                <div class="bar"><div id="stat-armor-bar" class="bar-fill green"></div></div>
-              </div>
-            </div>
-
-            <div class="garage-extra">
-              <div>NITRO BOOST: <strong id="garage-nitro-val">● (1x SHIFT)</strong></div>
-              <div id="garage-fines" class="muted">REPAIR: $350 • BAIL: $400</div>
-            </div>
-
-            <button id="btn-garage-action" class="btn btn-primary btn-block">EQUIPPED</button>
-            <div id="garage-toast" class="garage-toast"></div>
-          </aside>
-        </div>
-      </section>
-
-      <!-- LIVE RACING HUD -->
-      <section id="race-hud" class="hud hidden">
-        <div class="hud-top">
-          <div class="hud-rank glass">
-            <div class="rank-num" id="hud-rank">1ST</div>
-            <div class="rank-sub" id="hud-total">/ 11</div>
-          </div>
-
-          <div class="hud-center-top">
-            <div class="hud-track glass">
-              <div class="track-meta">
-                <span id="hud-stage-name">SUNSET STRAND</span>
-                <span id="hud-remaining">2.85 MI</span>
-              </div>
-              <div class="progress-track"><div id="hud-progress" class="progress-fill"></div></div>
-            </div>
-
-            <!-- Subway Surfers x Mario Kart Live Arcade Score + Combo Bar -->
-            <div class="hud-score-strip glass">
-              <div class="score-main">
-                <span class="lbl">SCORE</span>
-                <strong id="hud-score">0</strong>
-              </div>
-              <div id="hud-combo-box" class="combo-pill">
-                <span id="hud-combo-mult">x1</span>
-                <span id="hud-combo-label" class="combo-lbl">READY</span>
-                <div class="combo-timer"><div id="hud-combo-fill" class="combo-fill"></div></div>
-              </div>
-              <div class="score-mini">
-                <span title="Coins & Pickups">🪙 <strong id="hud-coins">0</strong></span>
-                <span title="Near Misses">💨 <strong id="hud-nearmiss">0</strong></span>
-              </div>
-            </div>
-
-            <div class="hud-status-banners">
-              <div id="police-banner" class="police-banner hidden">★ POLICE PURSUIT! OUTRUN OR FIGHT ★</div>
-              <div id="star-badge" class="star-badge hidden">⭐ STAR FRENZY — 2x SCORE!</div>
-              <div id="shield-badge" class="shield-badge hidden">🛡️ AEGIS SHIELD ARMED</div>
-              <div id="draft-badge" class="draft-badge hidden">⚡ SLIPSTREAM DRAFTING</div>
-              <div id="wheelie-badge" class="wheelie-badge hidden">🔥 POWER WHEELIE!</div>
-            </div>
-          </div>
-
-          <div class="hud-right-group glass">
-            <button id="btn-touch-camera" class="chip-btn touch-only">CAM</button>
-            <div class="hud-chip"><span class="lbl">WPN</span><strong id="hud-weapon">FIST</strong></div>
-            <div class="hud-chip"><span class="lbl">TIME</span><strong id="hud-time">0:00.0</strong></div>
-            <div class="hud-chip"><span class="lbl">CAM</span><strong id="hud-cam">CHASE</strong></div>
-            <button id="btn-mute" class="chip-btn">SFX</button>
-            <button id="btn-touch-pause" class="chip-btn touch-only" aria-label="Pause">❚❚</button>
-          </div>
-        </div>
-
-        <div class="hud-bottom">
-          <!-- Left Rearview Mirror -->
-          <div class="mirror glass">
-            <div class="mirror-label">MIRROR L</div>
-            <div class="mirror-road"></div>
-            <div id="mirror-left-blips" class="mirror-blips"></div>
-          </div>
-
-          <!-- Center Condition + Target Bars -->
-          <div class="hud-center-panel glass">
-            <div class="hud-bars">
-              <div class="meter">
-                <div class="meter-lbl"><span>RIDER</span><span id="hud-stamina-pct">100%</span></div>
-                <div class="bar"><div id="hud-stamina-bar" class="bar-fill green"></div></div>
-              </div>
-              <div class="meter">
-                <div class="meter-lbl"><span>BIKE</span><span id="hud-bike-pct">100%</span></div>
-                <div class="bar"><div id="hud-bike-bar" class="bar-fill cyan"></div></div>
-              </div>
-            </div>
-            <div id="rival-meter-wrap" class="meter rival-meter hidden">
-              <div class="meter-lbl"><span id="hud-rival-name">RIVAL</span><span id="hud-rival-pct">100%</span></div>
-              <div class="bar"><div id="hud-rival-bar" class="bar-fill purple"></div></div>
-            </div>
-            <div id="hud-controls-hint" class="hud-hint">
-              A/Z: PUNCH • S/X: KICK • SHIFT: NITRO • GRAB COINS &amp; STARS • P: PAUSE
-            </div>
-          </div>
-
-          <!-- Modern Digital Speedometer + RPM + Nitro -->
-          <div class="hud-cluster glass">
-            <div class="speed-readout">
-              <span id="hud-speed">0</span>
-              <span class="unit">MPH</span>
-            </div>
-            <div class="gear-rpm">
-              <span id="hud-gear" class="gear-badge">G1</span>
-              <div class="rpm-bar"><div id="hud-rpm-fill" class="rpm-fill"></div></div>
-            </div>
-            <div id="hud-nitro-pips" class="nitro-pips">NOS ●</div>
-          </div>
-
-          <!-- Right Rearview Mirror -->
-          <div class="mirror glass">
-            <div class="mirror-label">MIRROR R</div>
-            <div class="mirror-road"></div>
-            <div id="mirror-right-blips" class="mirror-blips"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- TOUCH CONTROLS -->
-      <div id="touch-controls" class="hidden">
-        <div id="touch-steer"></div>
-        <div id="touch-stick"><div id="touch-knob"></div></div>
-        <div id="touch-coach" class="hidden" role="status"></div>
-        <div class="touch-buttons">
-          <button class="touch-btn brake" data-action="brake">BRAKE</button>
-          <button id="touch-nitro" class="touch-btn nitro" data-action="nitro">NITRO<small id="touch-nitro-count">1</small></button>
-          <button class="touch-btn kick" data-action="kick">KICK</button>
-          <button class="touch-btn punch" data-action="punch">PUNCH</button>
-        </div>
+    <main id="home" class="screen">
+      <h1>Ebbrunner</h1>
+      <nav>
+        <span class="shells" aria-label="Shells"><svg viewBox="0 0 24 24"><use href="#i-shell" /></svg><b data-shells>0</b></span>
+        <button id="open-garage">Garage</button>
+        <button id="open-places">Places</button>
+        <button id="sound" class="round" aria-label="Sound"><svg viewBox="0 0 24 24"><use href="#i-sound" /></svg></button>
+      </nav>
+      <div class="start">
+        <button id="ride" class="main">Ride</button>
+        <p><strong id="home-place"></strong><span id="home-detail"></span></p>
       </div>
-      <div id="rotate-hint"><strong>Turn your device sideways to ride</strong></div>
+    </main>
 
-      <!-- COUNTDOWN LIGHTS -->
-      <div id="countdown-overlay" class="modal-center hidden">
-        <div class="countdown-box glass">
-          <div class="lights">
-            <span id="light-1" class="light"></span>
-            <span id="light-2" class="light"></span>
-            <span id="light-3" class="light"></span>
-          </div>
-          <div id="countdown-num" class="countdown-num">3</div>
-        </div>
+    <section id="places" class="screen" aria-label="Places">
+      <header><button class="round back" aria-label="Back"><svg viewBox="0 0 24 24"><use href="#i-back" /></svg></button><h2>Where to?</h2></header>
+      <div id="place-list"></div>
+    </section>
+
+    <section id="garage" class="screen" aria-label="Garage">
+      <header><button class="round back" aria-label="Back"><svg viewBox="0 0 24 24"><use href="#i-back" /></svg></button><span class="shells" aria-label="Shells"><svg viewBox="0 0 24 24"><use href="#i-shell" /></svg><b data-shells>0</b></span></header>
+      <div class="swap">
+        <button id="bike-prev" class="round" aria-label="Previous bike"><svg viewBox="0 0 24 24"><use href="#i-back" /></svg></button>
+        <span id="bike-count"></span>
+        <button id="bike-next" class="round" aria-label="Next bike"><svg viewBox="0 0 24 24"><use href="#i-next" /></svg></button>
       </div>
-
-      <!-- PAUSE OVERLAY -->
-      <div id="pause-overlay" class="modal-backdrop hidden">
-        <div class="modal-card glass">
-          <h2>PAUSED</h2>
-          <div class="modal-actions">
-            <button id="btn-resume" class="btn btn-primary">RESUME (P)</button>
-            <button id="btn-restart-pause" class="btn btn-secondary">RESTART (R)</button>
-            <button id="btn-title-pause" class="btn btn-ghost">STAGE SELECT (T)</button>
-          </div>
-        </div>
+      <div class="spec">
+        <div><h2 id="bike-name"></h2><p id="bike-blurb"></p></div>
+        <dl id="bike-stats"></dl>
+        <div id="paints" role="group" aria-label="Paint"></div>
+        <button id="bike-use" class="main"></button>
       </div>
+    </section>
 
-      <!-- POST-RACE / BUSTED / WRECKED OVERLAY -->
-      <div id="end-overlay" class="modal-backdrop hidden">
-        <div class="modal-card results-card glass">
-          <div id="end-stars-grade" class="end-stars-grade"></div>
-          <h2 id="end-heading">RACE FINISHED!</h2>
-          <p id="end-subtitle" class="end-sub"></p>
-
-          <div id="end-achievements" class="end-achievements hidden"></div>
-          <div id="end-stats" class="ledger"></div>
-          <div id="end-payout" class="ledger payout-ledger"></div>
-
-          <div id="end-auth-cta" class="end-auth-cta hidden">
-            <button id="btn-end-signin" class="btn btn-google btn-block">
-              SIGN IN WITH GOOGLE TO SAVE &amp; JOIN GLOBAL LEADERBOARD
-            </button>
-          </div>
-
-          <div class="modal-actions">
-            <button id="btn-race-again" class="btn btn-primary">RACE AGAIN (ENTER)</button>
-            <button id="btn-end-leaderboard" class="btn btn-secondary">🏆 LEADERBOARD</button>
-            <button id="btn-end-garage" class="btn btn-accent">3D GARAGE (B)</button>
-            <button id="btn-end-stages" class="btn btn-ghost">STAGES (T)</button>
-          </div>
-        </div>
+    <section id="race" class="screen" aria-label="Race">
+      <div id="steer"></div>
+      <div id="stick"><i id="knob"></i></div>
+      <div id="rank"><b>8</b><span>of 8</span></div>
+      <div id="route">
+        <svg viewBox="0 0 400 34" aria-hidden="true">
+          <path class="line" d="M10 20H372" />
+          <path id="tide-line" class="tide" d="M10 20H10" />
+          <g id="dots"></g>
+          <path id="tide-crest" class="crest" d="M-14 6c8 0 14-5 14-12 0-5-5-7-9-4 10-9 21 1 18 16z" />
+          <circle id="me" r="9" cy="20" />
+          <path class="house" d="M380 32l3-22h8l3 22zM381 6h12" />
+        </svg>
+        <span id="tide-text"></span>
       </div>
+      <button id="pause" class="round" aria-label="Pause"><svg viewBox="0 0 24 24"><use href="#i-pause" /></svg></button>
+      <button id="surge" aria-label="Surge"><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" /><circle id="charge" cx="50" cy="50" r="46" pathLength="100" /></svg><svg viewBox="0 0 24 24"><use href="#i-surge" /></svg><span>Surge</span></button>
+      <button id="shove" aria-label="Shove"><svg viewBox="0 0 24 24"><use href="#i-shove" /></svg><span>Shove</span></button>
+      <span id="tag"></span>
+      <p id="call" role="status"></p>
+      <p id="tip" role="status"></p>
+      <b id="count" aria-hidden="true"></b>
+    </section>
 
-      <!-- RACER PROFILE & ACHIEVEMENTS MODAL -->
-      <div id="profile-modal" class="modal-backdrop hidden">
-        <div class="modal-card wide-modal glass">
-          <div class="modal-header">
-            <div>
-              <div class="eyebrow">RACER LICENSE &amp; MILESTONES</div>
-              <h2>RACER PROFILE &amp; ACHIEVEMENTS</h2>
-            </div>
-            <button id="btn-close-profile" class="btn btn-ghost">✕ CLOSE</button>
-          </div>
+    <section id="paused" class="sheet" aria-label="Paused">
+      <h2>Paused</h2>
+      <button id="resume" class="main">Keep riding</button>
+      <button id="restart" class="soft">Start again</button>
+      <button id="quit" class="soft">Leave race</button>
+    </section>
 
-          <div class="profile-grid">
-            <div class="profile-editor">
-              <div class="profile-identity-head">
-                <div id="profile-big-avatar" class="big-avatar">🔥</div>
-                <div class="profile-level-info">
-                  <div id="profile-title-text" class="profile-rank-title">STREET ROOKIE</div>
-                  <div class="profile-xp-meta">
-                    <span id="profile-lvl-badge">LEVEL 1</span>
-                    <span id="profile-xp-text">0 XP</span>
-                  </div>
-                  <div class="bar"><div id="profile-xp-bar" class="bar-fill gold"></div></div>
-                </div>
-              </div>
-
-              <label class="field-label" for="input-racer-tag">RACER CALLSIGN (2-20 CHARS)</label>
-              <input id="input-racer-tag" class="text-input" type="text" maxlength="20" placeholder="Enter your racer tag..." />
-
-              <div class="field-label">SELECT HELMET EMBLEM</div>
-              <div id="profile-avatar-grid" class="avatar-grid"></div>
-
-              <div id="profile-career-stats" class="mini-stat-grid"></div>
-
-              <div class="profile-save-row">
-                <button id="btn-save-profile" class="btn btn-primary btn-block">SAVE PROFILE</button>
-                <button id="btn-profile-signout" class="btn btn-ghost hidden">SIGN OUT</button>
-              </div>
-              <div id="profile-status-msg" class="profile-status-msg"></div>
-            </div>
-
-            <div class="achievements-pane">
-              <div class="pane-head">
-                <span>ACHIEVEMENTS</span>
-                <strong id="achievements-count">0 / 12 UNLOCKED</strong>
-              </div>
-              <div id="achievements-list" class="achievements-list"></div>
-            </div>
-          </div>
-        </div>
+    <section id="finish" class="sheet" aria-label="Result">
+      <div class="result"><h2 id="finish-rank"></h2><p id="finish-line"></p></div>
+      <dl id="finish-stats"></dl>
+      <div class="next">
+        <button id="again" class="main"></button>
+        <button id="onward" class="soft"></button>
+        <button id="leave" class="soft">Home</button>
       </div>
+    </section>
 
-      <!-- GLOBAL LEADERBOARD MODAL -->
-      <div id="leaderboard-modal" class="modal-backdrop hidden">
-        <div class="modal-card wide-modal glass">
-          <div class="modal-header">
-            <div>
-              <div class="eyebrow">WORLDWIDE RANKINGS</div>
-              <h2>🏆 GLOBAL LEADERBOARD</h2>
-            </div>
-            <button id="btn-close-leaderboard" class="btn btn-ghost">✕ CLOSE</button>
-          </div>
-
-          <div class="lb-tabs">
-            <button class="lb-tab active" data-tab="totalPoints">ALL-TIME POINTS</button>
-            <button class="lb-tab" data-tab="bestRunScore">BEST SINGLE RUN</button>
-            <button class="lb-tab" data-tab="stage">TRACK RECORDS</button>
-          </div>
-
-          <div id="lb-stage-picker" class="lb-stage-picker hidden"></div>
-          <div id="lb-body" class="lb-body"></div>
-        </div>
-      </div>
-    </div>
-
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9c1.700 1.700 1.700 4.300 0 6M18.300 6.500c3 3 3 8 0 11" /></symbol>
+      <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5" /></symbol>
+      <symbol id="i-shell" viewBox="0 0 24 24"><path d="M9 20h6l5.500-7.500C21 7 16.500 4 12 4S3 7 3.500 12.500zM12 4v16M7.500 6l3 14M16.500 6l-3 14" /></symbol>
+      <symbol id="i-shove" viewBox="0 0 24 24"><path d="M3 12h12M10 6l6 6-6 6M20.500 5v14" /></symbol>
+      <symbol id="i-surge" viewBox="0 0 24 24"><path d="M2 15c3 0 3-3 6-3s3 3 6 3 3-3 6-3M12 3v5M8.500 6L12 2.500 15.500 6M2 20c3 0 3-2 6-2s3 2 6 2 3-2 6-2" /></symbol>
+    </svg>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

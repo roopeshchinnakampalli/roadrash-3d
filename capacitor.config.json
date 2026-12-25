@@ -1,7 +1,7 @@
 {
-  "appId": "app.throttlefeud.game",
-  "appName": "Throttle Feud",
+  "appId": "app.ebbrunner.game",
+  "appName": "Ebbrunner",
   "webDir": "dist",
-  "backgroundColor": "#070a12",
+  "backgroundColor": "#2f8f9d",
   "ios": { "contentInset": "never", "scrollEnabled": false }
 }
