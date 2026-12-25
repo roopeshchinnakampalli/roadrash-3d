@@ -27,6 +27,7 @@ import { ParticleSystem } from './ParticleSystem';
 import { WeatherSystem } from './WeatherSystem';
 import { TrailEffects } from './TrailEffects';
 import { PickupSystem } from './PickupSystem';
+import { isTouchDevice } from '../platform';
 
 interface RivalEntity {
   name: string;
@@ -84,18 +85,23 @@ interface PoliceEntity {
   rig: BikeRig;
 }
 
+/** Seconds on the ground after a crash. */
+const CRASH_DURATION = 1.3;
+/** Seconds after a crash before a nearby officer can make an arrest. */
+const ARREST_GRACE = 0.6;
+
 const RIVAL_PROFILES = [
-  { name: 'NATASHA', color: 0x1e60d6, accent: 0xffd54f, hex: '#3b82f6', skill: 0.99, agg: 0.78, weapon: 'chain' as WeaponType },
-  { name: 'BIFF', color: 0x1f9d45, accent: 0xe8f5e9, hex: '#22c55e', skill: 0.96, agg: 0.85, weapon: 'club' as WeaponType },
-  { name: 'SLATER', color: 0xd9a716, accent: 0x111111, hex: '#eab308', skill: 0.94, agg: 0.65, weapon: 'none' as WeaponType },
-  { name: 'VIPER', color: 0x8e24aa, accent: 0xffab40, hex: '#a855f7', skill: 0.92, agg: 0.82, weapon: 'chain' as WeaponType },
-  { name: 'ROXY', color: 0xe65100, accent: 0xfff176, hex: '#f97316', skill: 0.9, agg: 0.62, weapon: 'none' as WeaponType },
-  { name: 'AXLE', color: 0x00838f, accent: 0xffffff, hex: '#06b6d4', skill: 0.89, agg: 0.7, weapon: 'club' as WeaponType },
-  { name: 'COBRA', color: 0x2563eb, accent: 0xf43f5e, hex: '#60a5fa', skill: 0.87, agg: 0.58, weapon: 'none' as WeaponType },
-  { name: 'SLEDGE', color: 0x16a34a, accent: 0xfacc15, hex: '#4ade80', skill: 0.86, agg: 0.75, weapon: 'club' as WeaponType },
-  { name: 'TRIXIE', color: 0xdb2777, accent: 0xfef08a, hex: '#ec4899', skill: 0.84, agg: 0.54, weapon: 'none' as WeaponType },
-  { name: 'TORQUE', color: 0xea580c, accent: 0xe2e8f0, hex: '#fb923c', skill: 0.82, agg: 0.68, weapon: 'none' as WeaponType },
-  { name: 'VANDAL', color: 0xca8a04, accent: 0x1e293b, hex: '#fde047', skill: 0.8, agg: 0.72, weapon: 'none' as WeaponType }
+  { name: 'JUNO', color: 0x1e60d6, accent: 0xffd54f, hex: '#3b82f6', skill: 0.99, agg: 0.78, weapon: 'chain' as WeaponType },
+  { name: 'GRISTLE', color: 0x1f9d45, accent: 0xe8f5e9, hex: '#22c55e', skill: 0.96, agg: 0.85, weapon: 'club' as WeaponType },
+  { name: 'MOTH', color: 0xd9a716, accent: 0x111111, hex: '#eab308', skill: 0.94, agg: 0.65, weapon: 'none' as WeaponType },
+  { name: 'RAZZ', color: 0x8e24aa, accent: 0xffab40, hex: '#a855f7', skill: 0.92, agg: 0.82, weapon: 'chain' as WeaponType },
+  { name: 'EMBERLY', color: 0xe65100, accent: 0xfff176, hex: '#f97316', skill: 0.9, agg: 0.62, weapon: 'none' as WeaponType },
+  { name: 'DOZER', color: 0x00838f, accent: 0xffffff, hex: '#06b6d4', skill: 0.89, agg: 0.7, weapon: 'club' as WeaponType },
+  { name: 'FLICK', color: 0x2563eb, accent: 0xf43f5e, hex: '#60a5fa', skill: 0.87, agg: 0.58, weapon: 'none' as WeaponType },
+  { name: 'BRICKS', color: 0x16a34a, accent: 0xfacc15, hex: '#4ade80', skill: 0.86, agg: 0.75, weapon: 'club' as WeaponType },
+  { name: 'PIXEL', color: 0xdb2777, accent: 0xfef08a, hex: '#ec4899', skill: 0.84, agg: 0.54, weapon: 'none' as WeaponType },
+  { name: 'GASKET', color: 0xea580c, accent: 0xe2e8f0, hex: '#fb923c', skill: 0.82, agg: 0.68, weapon: 'none' as WeaponType },
+  { name: 'SCUFF', color: 0xca8a04, accent: 0x1e293b, hex: '#fde047', skill: 0.8, agg: 0.72, weapon: 'none' as WeaponType }
 ];
 
 export interface GameCallbacks {
@@ -154,6 +160,8 @@ export class RoadRash3DGame {
 
   private playerRig: BikeRig | null = null;
   private rivals: RivalEntity[] = [];
+  private duelist: RivalEntity | null = null;
+  private duelTimer: number = 0;
   private traffic: TrafficEntity[] = [];
   private police: PoliceEntity[] = [];
 
@@ -193,6 +201,7 @@ export class RoadRash3DGame {
   private pNitroCharges: number = 1;
   private pMaxNitroCharges: number = 1;
   private pNitroTimer: number = 0;
+  private pBoost: number = 0;
   private pAttackType: 'none' | 'punch' | 'kick' = 'none';
   private pAttackSide: -1 | 1 = 1;
   private pAttackTimer: number = 0;
@@ -218,6 +227,10 @@ export class RoadRash3DGame {
   private countdownTimer: number = 0;
   private lastCountdownInt: number = 4;
   private hitStopTimer: number = 0;
+  private slowMoTimer: number = 0;
+  private pixelRatio: number = 1;
+  private slowFrames: number = 0;
+  private sampledFrames: number = 0;
   private cameraShake: number = 0;
   private cameraPosSmooth: THREE.Vector3 = new THREE.Vector3(0, 4, 10);
   private cameraLookSmooth: THREE.Vector3 = new THREE.Vector3(0, 1.5, -20);
@@ -235,7 +248,8 @@ export class RoadRash3DGame {
 
     // 1. WebGLRenderer with ACES Filmic Tone Mapping & PMREM Environment Reflections!
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.75 : 2);
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
@@ -361,6 +375,16 @@ export class RoadRash3DGame {
         } else if (this.mode === 'PAUSED') {
           this.resumeRace();
         }
+      }
+    });
+
+    // Phone calls, app switching and locking the screen pause the race and silence the audio
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.pauseRace();
+        this.audio.suspend();
+      } else {
+        this.audio.resume();
       }
     });
 
@@ -507,6 +531,8 @@ export class RoadRash3DGame {
     }
     this.playerRig = null;
     this.rivals = [];
+    this.duelist = null;
+    this.duelTimer = 4;
     this.traffic = [];
     this.police = [];
   }
@@ -565,6 +591,7 @@ export class RoadRash3DGame {
     this.countdownTimer = 3.2;
     this.lastCountdownInt = 4;
     this.hitStopTimer = 0;
+    this.slowMoTimer = 0;
     this.cameraShake = 0;
     this.activeTarget = null;
     this.targetTimer = 0;
@@ -587,6 +614,17 @@ export class RoadRash3DGame {
   public returnToTitle() {
     this.setMode('TITLE');
     this.loadStage(this.selectedStageIndex, true);
+  }
+
+  public pauseRace() {
+    if (this.mode === 'RACING') this.setMode('PAUSED');
+  }
+
+  public cycleCamera() {
+    const order: CameraMode[] = ['CHASE', 'ACTION', 'COCKPIT'];
+    this.cameraMode = order[(order.indexOf(this.cameraMode) + 1) % order.length];
+    this.callbacks.onCallout(`CAM: ${this.cameraMode}`, 'cyan');
+    this.audio.playClick();
   }
 
   public resumeRace() {
@@ -618,6 +656,7 @@ export class RoadRash3DGame {
     this.pMaxNitroCharges = bike.nitroCharges;
     this.pNitroCharges = bike.nitroCharges;
     this.pNitroTimer = 0;
+    this.pBoost = 0;
     this.pAttackType = 'none';
     this.pAttackTimer = 0;
     this.pAttackCooldown = 0;
@@ -699,7 +738,7 @@ export class RoadRash3DGame {
     }
 
     // Spawn Police Interceptors stationed along the highway!
-    const copNames = ["O'LEARY", 'MACK', 'HIGGINS', 'BURKE'];
+    const copNames = ['DELGADO', 'PIKE', 'ROURKE', 'STANTON'];
     for (let i = 0; i < stage.policeCount; i++) {
       const s = stage.lengthMeters * ((i + 1) / (stage.policeCount + 1));
       const rig = VehicleBuilder.buildSuperbike({
@@ -888,10 +927,7 @@ export class RoadRash3DGame {
       return;
     }
     if (this.input.isCameraTogglePressed()) {
-      const order: CameraMode[] = ['CHASE', 'ACTION', 'COCKPIT'];
-      this.cameraMode = order[(order.indexOf(this.cameraMode) + 1) % order.length];
-      this.callbacks.onCallout(`CAM: ${this.cameraMode}`, 'cyan');
-      this.audio.playClick();
+      this.cycleCamera();
     }
 
     // 5. COUNTDOWN
@@ -931,6 +967,12 @@ export class RoadRash3DGame {
       this.emitTelemetry();
       this.input.endFrame();
       return;
+    }
+
+    // Brief slow motion after a knockdown
+    if (this.slowMoTimer > 0) {
+      this.slowMoTimer = Math.max(0, this.slowMoTimer - dt);
+      dt *= 0.35;
     }
 
     this.raceTime += dt;
@@ -1000,7 +1042,7 @@ export class RoadRash3DGame {
     if (this.pNitroTimer > 0) this.pNitroTimer = Math.max(0, this.pNitroTimer - dt);
 
     if (this.pCrashed) {
-      this.pSpeed = Math.max(0, this.pSpeed - dt * 38);
+      this.pSpeed = Math.max(0, this.pSpeed - dt * 58);
       this.pS += this.pSpeed * dt;
       this.pPitch = 0;
       this.pLateral = THREE.MathUtils.clamp(
@@ -1017,9 +1059,10 @@ export class RoadRash3DGame {
       } else {
         this.trails.endSkidStroke();
       }
-      if (this.pCrashTimer <= 0 && this.pSpeed < 3) {
+      if (this.pCrashTimer <= 0) {
+        // Get back up already rolling, so a crash costs places but not the whole race
         this.pCrashed = false;
-        this.pSpeed = 0;
+        this.pSpeed = this.pMaxSpeed * 0.35;
         this.pLateral = THREE.MathUtils.clamp(this.pLateral, -PLAYABLE_HALF_WIDTH + 1.2, PLAYABLE_HALF_WIDTH - 1.2);
         this.pStamina = Math.max(50, Math.min(100, this.pStamina + 35));
         this.pInvulnTimer = 1.8;
@@ -1180,6 +1223,7 @@ export class RoadRash3DGame {
       this.pAirborne = true;
       this.pVy = Math.min(11.5, slopeDelta * speedRatio * 185);
       this.pBigAirCount++;
+      this.addBoost(0.2);
       this.addArcadePoints(450, 'BIG AIR!', true);
       this.callbacks.onCallout('BIG AIR! +450', 'cyan');
     }
@@ -1217,6 +1261,8 @@ export class RoadRash3DGame {
     // Continuous arcade scoring for Power Wheelies, Slipstream Drafting, and High-Speed Cruising
     const isWheelie = this.pPitch > 0.12 && !this.pAirborne && this.pSpeed > 10;
     if (isWheelie) this.pDidWheelie = true;
+    if (this.pDrafting) this.addBoost(dt * 0.1);
+    this.grantEarnedNitro();
     this.pStuntTickAccum += dt;
     if (this.pStuntTickAccum >= 0.25) {
       this.pStuntTickAccum -= 0.25;
@@ -1272,6 +1318,25 @@ export class RoadRash3DGame {
     this.updateGearAndRpm();
   }
 
+  /** Risky riding and fighting earn nitro: a full meter becomes one extra charge. */
+  private addBoost(amount: number) {
+    if (this.pNitroCharges >= this.pMaxNitroCharges) {
+      this.pBoost = Math.min(1, this.pBoost + amount);
+      return;
+    }
+    this.pBoost += amount;
+    this.grantEarnedNitro();
+  }
+
+  private grantEarnedNitro() {
+    if (this.pBoost < 1 || this.pNitroCharges >= this.pMaxNitroCharges) return;
+    this.pBoost = 0;
+    this.pNitroCharges++;
+    this.audio.playWeaponSteal();
+    this.input.rumble(0.4, 90);
+    this.callbacks.onCallout('NITRO EARNED!', 'cyan');
+  }
+
   private addArcadePoints(basePoints: number, label: string, bumpCombo: boolean) {
     if (bumpCombo) {
       this.pCombo = Math.min(10, this.pCombo + 1);
@@ -1295,7 +1360,31 @@ export class RoadRash3DGame {
     this.pRpm = ratio < 0.02 ? 0.14 : 0.28 + progress * 0.72;
   }
 
+  /**
+   * Keeps one aggressive rival at a time in the fight, so there is always someone to duel.
+   * Duels stop near the finish so the last stretch is a straight race.
+   */
+  private updateDuelist(dt: number) {
+    this.duelTimer -= dt;
+    const nearFinish = Boolean(this.track && this.track.finishS - this.pS < 450);
+    if (this.duelist && (this.duelist.crashed || nearFinish || this.duelTimer <= 0)) {
+      this.duelist = null;
+      this.duelTimer = 3;
+    }
+    if (this.duelist || this.duelTimer > 0 || nearFinish || this.pCrashed) return;
+    let best = 260;
+    for (const r of this.rivals) {
+      const dist = Math.abs(r.s - this.pS);
+      if (!r.crashed && r.aggression >= 0.7 && dist < best) {
+        best = dist;
+        this.duelist = r;
+      }
+    }
+    if (this.duelist) this.duelTimer = 14;
+  }
+
   private updateRivals(dt: number) {
+    this.updateDuelist(dt);
     for (const r of this.rivals) {
       if (r.attackCooldown > 0) r.attackCooldown = Math.max(0, r.attackCooldown - dt);
 
@@ -1325,6 +1414,10 @@ export class RoadRash3DGame {
       let targetSpeed = r.maxSpeed;
       if (dist < -130) targetSpeed = Math.min(this.pMaxSpeed * 1.06, Math.max(r.maxSpeed, this.pSpeed * 1.1));
       else if (dist > 220) targetSpeed = r.maxSpeed * 0.84;
+      if (r === this.duelist) {
+        // Close the gap, then ride alongside
+        targetSpeed = THREE.MathUtils.clamp(this.pSpeed - dist * 0.9, this.pSpeed * 0.75, this.pMaxSpeed * 1.15);
+      }
 
       const accel = dt * 22;
       if (r.speed < targetSpeed) r.speed = Math.min(targetSpeed, r.speed + accel);
@@ -1343,7 +1436,7 @@ export class RoadRash3DGame {
         }
       }
 
-      if (!avoiding && Math.abs(dist) < 16 && r.aggression > 0.5) {
+      if (!avoiding && Math.abs(dist) < 16 && (r === this.duelist || r.aggression > 0.5)) {
         const offset = r.lateral < this.pLateral ? -1.45 : 1.45;
         desiredLat = THREE.MathUtils.clamp(this.pLateral + offset, -PLAYABLE_HALF_WIDTH + 1, PLAYABLE_HALF_WIDTH - 1);
       } else if (!avoiding) {
@@ -1409,6 +1502,7 @@ export class RoadRash3DGame {
       ) {
         car.nearMissed = true;
         this.pNearMisses++;
+        this.addBoost(car.oncoming ? 0.3 : 0.22);
         this.addArcadePoints(car.oncoming ? 300 : 220, 'NEAR MISS!', true);
         this.callbacks.onCallout(`NEAR MISS! x${this.pCombo}`, 'gold');
       }
@@ -1550,7 +1644,7 @@ export class RoadRash3DGame {
     this.pCombo = 1;
     this.pComboTimer = 0;
     this.pComboLabel = '';
-    this.pCrashTimer = 1.75;
+    this.pCrashTimer = CRASH_DURATION;
     this.pCrashSlideDir = dir;
     this.pHeight = 0;
     this.pVy = 0;
@@ -1634,6 +1728,8 @@ export class RoadRash3DGame {
             r.crashTimer = 3.0;
             this.pKnockdowns++;
             this.pKoFlash = 1.0;
+            this.slowMoTimer = 0.45;
+            this.addBoost(0.5);
             this.addArcadePoints(900, `${r.name} KO!`, true);
             this.callbacks.onCallout(`${r.name} WIPED OUT!`, 'green');
           } else if (!stole) {
@@ -1645,6 +1741,7 @@ export class RoadRash3DGame {
                   : this.pWeapon === 'club'
                     ? 'SMACK!'
                     : 'POW!';
+            this.addBoost(0.12);
             this.addArcadePoints(240, word, true);
             this.callbacks.onCallout(word, 'gold');
           }
@@ -1696,7 +1793,13 @@ export class RoadRash3DGame {
       }
 
       // BUSTED check if player crashed with pursuing cop right nearby!
-      if (this.pCrashed && cop.sirenActive && ds < 16 && this.mode === 'RACING') {
+      if (
+        this.pCrashed &&
+        this.pCrashTimer < CRASH_DURATION - ARREST_GRACE &&
+        cop.sirenActive &&
+        ds < 16 &&
+        this.mode === 'RACING'
+      ) {
         this.concludeRace('BUSTED');
         this.audio.playBusted();
         this.callbacks.onCallout('BUSTED!!', 'red');
@@ -1720,6 +1823,8 @@ export class RoadRash3DGame {
           cop.sirenActive = false;
           this.pKnockdowns++;
           this.pCopKnockdowns++;
+          this.slowMoTimer = 0.45;
+          this.addBoost(0.5);
           this.pKoFlash = 1.0;
           this.addArcadePoints(1200, `OFFICER ${cop.name} DOWN!`, true);
           this.callbacks.onCallout(`OFFICER ${cop.name} DOWN!`, 'green');
@@ -2026,6 +2131,7 @@ export class RoadRash3DGame {
       nitroCharges: this.pNitroCharges,
       maxNitroCharges: this.pMaxNitroCharges,
       nitroActive: this.pNitroTimer > 0,
+      boostPct: this.pBoost,
       wheelieActive: this.pPitch > 0.12 && !this.pAirborne,
       shieldActive: this.pShieldActive,
       starFrenzyActive: this.pStarTimer > 0,
@@ -2057,10 +2163,31 @@ export class RoadRash3DGame {
     });
   }
 
+  /** Lowers the render resolution on touch devices that can't hold about 50 frames per second. */
+  private adaptResolution(frameMs: number) {
+    if (!isTouchDevice || this.mode !== 'RACING' || frameMs > 250) return;
+    this.sampledFrames++;
+    if (frameMs > 20) this.slowFrames++;
+    if (this.sampledFrames < 90) return;
+    const tooSlow = this.slowFrames > 36;
+    this.sampledFrames = 0;
+    this.slowFrames = 0;
+    if (!tooSlow) return;
+    if (this.pixelRatio > 0.9) {
+      this.pixelRatio = Math.max(0.85, this.pixelRatio - 0.25);
+      this.renderer.setPixelRatio(this.pixelRatio);
+      this.composer.setPixelRatio(this.pixelRatio);
+    } else {
+      this.bloomPass.enabled = false;
+    }
+  }
+
   private loop(now: number) {
     if (!this.lastTime) this.lastTime = now;
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    const frameMs = now - this.lastTime;
+    const dt = Math.min(0.05, frameMs / 1000);
     this.lastTime = now;
+    this.adaptResolution(frameMs);
 
     this.update(dt);
     this.composer.render();

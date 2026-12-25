@@ -23,6 +23,14 @@ export class AudioEngine {
   private musicTimer: number = 0;
   private musicStep: number = 0;
 
+  public suspend() {
+    this.ctx?.suspend().catch(() => {});
+  }
+
+  public resume() {
+    if (this.unlocked) this.ctx?.resume().catch(() => {});
+  }
+
   public unlock() {
     if (this.unlocked) {
       if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {});

@@ -1,3 +1,7 @@
+import { hapticImpact } from '../platform';
+
+export type TouchAction = 'punch' | 'kick' | 'nitro';
+
 const PREVENT_DEFAULT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Spacebar']);
 
 export class InputManager {
@@ -6,6 +10,12 @@ export class InputManager {
   private prevPadButtons: boolean[] = [];
   private firstInputListeners: Array<() => void> = [];
   public gamepadConnected: boolean = false;
+
+  // Written by TouchControls
+  public autoThrottle: boolean = false;
+  public touchSteer: number = 0;
+  public touchBrake: number = 0;
+  private touchPressed: Set<TouchAction> = new Set();
 
   constructor() {
     window.addEventListener('keydown', (e) => {
@@ -68,8 +78,13 @@ export class InputManager {
     return pad.buttons[index].pressed && !this.prevPadButtons[index];
   }
 
+  public pressTouch(action: TouchAction) {
+    this.touchPressed.add(action);
+  }
+
   public endFrame() {
     this.justPressed = {};
+    this.touchPressed.clear();
     const pad = this.getGamepad();
     if (pad) {
       this.prevPadButtons = pad.buttons.map((b) => b.pressed);
@@ -79,6 +94,7 @@ export class InputManager {
   }
 
   public rumble(intensity: number = 0.5, durationMs: number = 140) {
+    hapticImpact(intensity);
     const pad = this.getGamepad();
     const act = pad?.vibrationActuator as
       | { playEffect?: (type: string, params: Record<string, number>) => Promise<void> }
@@ -108,13 +124,14 @@ export class InputManager {
     if (pad) {
       const rt = pad.buttons[7]?.value || 0;
       const aBtn = pad.buttons[0]?.pressed ? 1 : 0;
-      return Math.max(rt, aBtn);
+      if (rt > 0 || aBtn > 0) return Math.max(rt, aBtn);
     }
-    return 0;
+    return this.autoThrottle && this.getBrake() < 0.05 ? 1 : 0;
   }
 
   public getBrake(): number {
     if (this.isKeyDown('ArrowDown')) return 1;
+    if (this.touchBrake > 0) return this.touchBrake;
     const pad = this.getGamepad();
     if (pad) {
       const lt = pad.buttons[6]?.value || 0;
@@ -128,6 +145,7 @@ export class InputManager {
     if (this.isKeyDown('ArrowLeft')) steer -= 1;
     if (this.isKeyDown('ArrowRight')) steer += 1;
     if (steer !== 0) return steer;
+    if (this.touchSteer !== 0) return this.touchSteer;
 
     const pad = this.getGamepad();
     if (pad) {
@@ -141,6 +159,7 @@ export class InputManager {
 
   public isPunchPressed(): boolean {
     return (
+      this.touchPressed.has('punch') ||
       this.wasJustPressed('a') ||
       this.wasJustPressed('z') ||
       this.wasJustPressed('Space') ||
@@ -150,6 +169,7 @@ export class InputManager {
 
   public isKickPressed(): boolean {
     return (
+      this.touchPressed.has('kick') ||
       this.wasJustPressed('s') ||
       this.wasJustPressed('x') ||
       this.isPadButtonJustPressed(1) // B / Circle
@@ -158,6 +178,7 @@ export class InputManager {
 
   public isNitroPressed(): boolean {
     return (
+      this.touchPressed.has('nitro') ||
       this.wasJustPressed('Shift') ||
       this.wasJustPressed('n') ||
       this.isPadButtonJustPressed(5) || // RB

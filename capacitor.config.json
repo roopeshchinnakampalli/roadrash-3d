@@ -1,0 +1,7 @@
+{
+  "appId": "app.throttlefeud.game",
+  "appName": "Throttle Feud",
+  "webDir": "dist",
+  "backgroundColor": "#070a12",
+  "ios": { "contentInset": "never", "scrollEnabled": false }
+}

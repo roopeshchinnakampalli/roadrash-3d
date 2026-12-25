@@ -19,6 +19,8 @@ import {
   saveCloudStageRecord
 } from './firebase';
 
+const LOCAL_SAVE_KEY = 'throttle-feud-career';
+
 /**
  * Manages player profile, career progression, achievements, star ratings, custom liveries,
  * and automatic Cloud Firestore synchronization when signed in with Google.
@@ -30,7 +32,40 @@ export class CareerManager {
   public lastSyncError: string | null = null;
 
   constructor() {
-    this.data = this.createDefault();
+    this.data = this.loadLocal() || this.createDefault();
+  }
+
+  /** Progress made without signing in is kept on this device. */
+  private loadLocal(): CareerSave | null {
+    try {
+      const raw = localStorage.getItem(LOCAL_SAVE_KEY);
+      if (!raw) return null;
+      const save = { ...this.createDefault(), ...(JSON.parse(raw) as Partial<CareerSave>) };
+      const known = save.ownedBikeIds.filter((id) => BIKE_CATALOG.some((b) => b.id === id));
+      if (known.length === 0) return null;
+      save.ownedBikeIds = known;
+      if (!known.includes(save.equippedBikeId)) save.equippedBikeId = known[0];
+      return save;
+    } catch {
+      return null;
+    }
+  }
+
+  private saveLocal(): boolean {
+    try {
+      localStorage.setItem(LOCAL_SAVE_KEY, JSON.stringify(this.data));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private clearLocal() {
+    try {
+      localStorage.removeItem(LOCAL_SAVE_KEY);
+    } catch {
+      // Nothing stored to clear.
+    }
   }
 
   private createDefault(): CareerSave {
@@ -125,7 +160,8 @@ export class CareerManager {
         }
       }
       this.cloudSyncedUid = uid;
-      await this.syncToCloud();
+      // Guest progress is merged above, so clear it once it is safely in the cloud
+      if (await this.syncToCloud()) this.clearLocal();
     } catch (err) {
       this.syncStatus = 'error';
       this.lastSyncError = err instanceof Error ? err.message : String(err);
@@ -133,6 +169,8 @@ export class CareerManager {
   }
 
   public onSignOut() {
+    // Also called at startup for guests, whose progress must survive
+    if (!this.cloudSyncedUid) return;
     this.cloudSyncedUid = null;
     this.syncStatus = 'guest';
     this.lastSyncError = null;
@@ -143,6 +181,7 @@ export class CareerManager {
     const user = auth.currentUser;
     if (!user) {
       this.syncStatus = 'guest';
+      this.saveLocal();
       return false;
     }
     this.syncStatus = 'syncing';
@@ -165,7 +204,8 @@ export class CareerManager {
   public async updateProfileIdentity(racerTag: string, avatarId: string): Promise<boolean> {
     this.data.racerTag = sanitizeRacerTag(racerTag);
     this.data.avatarId = avatarId;
-    return this.syncToCloud();
+    const synced = await this.syncToCloud();
+    return auth.currentUser ? synced : this.saveLocal();
   }
 
   public resetCareer() {

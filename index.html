@@ -2,8 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ROAD RASH 3D — Arcade Superbike Edition</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <title>Throttle Feud</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -31,7 +31,7 @@
             </button>
             <span class="pill cash">CASH <strong id="title-cash">$600</strong></span>
             <span class="pill stars">STARS <strong id="title-stars">★ 0/15</strong></span>
-            <span class="pill bike">BIKE <strong id="title-bike">SHURIKEN 400</strong></span>
+            <span class="pill bike">BIKE <strong id="title-bike">KESTREL 400</strong></span>
           </div>
           <div class="career-actions">
             <button id="btn-open-leaderboard" class="btn btn-ghost">🏆 LEADERBOARD</button>
@@ -44,7 +44,7 @@
 
         <div class="hero-brand">
           <div class="eyebrow">ARCADE SUPERBIKE RACING • COMBOS • ACHIEVEMENTS</div>
-          <h1>ROAD RASH <span>3D</span></h1>
+          <h1>THROTTLE <span>FEUD</span></h1>
         </div>
 
         <div class="stage-picker-wrap">
@@ -90,7 +90,7 @@
             <div class="garage-spec-head">
               <div>
                 <div id="garage-bike-class" class="eyebrow">CLASS C</div>
-                <h2 id="garage-bike-name">SHURIKEN 400</h2>
+                <h2 id="garage-bike-name">KESTREL 400</h2>
               </div>
               <div id="garage-bike-price" class="price-tag">EQUIPPED</div>
             </div>
@@ -142,7 +142,7 @@
           <div class="hud-center-top">
             <div class="hud-track glass">
               <div class="track-meta">
-                <span id="hud-stage-name">PACIFIC COAST</span>
+                <span id="hud-stage-name">SUNSET STRAND</span>
                 <span id="hud-remaining">2.85 MI</span>
               </div>
               <div class="progress-track"><div id="hud-progress" class="progress-fill"></div></div>
@@ -175,10 +175,12 @@
           </div>
 
           <div class="hud-right-group glass">
+            <button id="btn-touch-camera" class="chip-btn touch-only">CAM</button>
             <div class="hud-chip"><span class="lbl">WPN</span><strong id="hud-weapon">FIST</strong></div>
             <div class="hud-chip"><span class="lbl">TIME</span><strong id="hud-time">0:00.0</strong></div>
             <div class="hud-chip"><span class="lbl">CAM</span><strong id="hud-cam">CHASE</strong></div>
             <button id="btn-mute" class="chip-btn">SFX</button>
+            <button id="btn-touch-pause" class="chip-btn touch-only" aria-label="Pause">❚❚</button>
           </div>
         </div>
 
@@ -232,6 +234,20 @@
           </div>
         </div>
       </section>
+
+      <!-- TOUCH CONTROLS -->
+      <div id="touch-controls" class="hidden">
+        <div id="touch-steer"></div>
+        <div id="touch-stick"><div id="touch-knob"></div></div>
+        <div id="touch-coach" class="hidden" role="status"></div>
+        <div class="touch-buttons">
+          <button class="touch-btn brake" data-action="brake">BRAKE</button>
+          <button id="touch-nitro" class="touch-btn nitro" data-action="nitro">NITRO<small id="touch-nitro-count">1</small></button>
+          <button class="touch-btn kick" data-action="kick">KICK</button>
+          <button class="touch-btn punch" data-action="punch">PUNCH</button>
+        </div>
+      </div>
+      <div id="rotate-hint"><strong>Turn your device sideways to ride</strong></div>
 
       <!-- COUNTDOWN LIGHTS -->
       <div id="countdown-overlay" class="modal-center hidden">

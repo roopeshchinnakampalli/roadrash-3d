@@ -6,7 +6,7 @@ export const MPS_TO_MPH = 1.95;
 export const BIKE_CATALOG: BikeSpec[] = [
   {
     id: 'shuriken-400',
-    name: 'SHURIKEN 400',
+    name: 'KESTREL 400',
     classLabel: 'CLASS C • STREET',
     tagline: 'Razor-sharp starter sportbike with balanced cornering and crisp throttle response.',
     price: 0,
@@ -27,7 +27,7 @@ export const BIKE_CATALOG: BikeSpec[] = [
   },
   {
     id: 'panda-600',
-    name: 'PANDA 600 RR',
+    name: 'COBALT 600',
     classLabel: 'CLASS B • SUPERSPORT',
     tagline: 'Track-tuned inline-four painted in cobalt metallic with stronger brakes and 2x Nitro.',
     price: 1500,
@@ -48,7 +48,7 @@ export const BIKE_CATALOG: BikeSpec[] = [
   },
   {
     id: 'banzai-750',
-    name: 'BANZAI 750 GT',
+    name: 'MARAUDER 750',
     classLabel: 'CLASS A • OUTLAW',
     tagline: 'Aggressive emerald-and-gold highway bruiser built for high-speed canyon battles.',
     price: 3500,
@@ -69,7 +69,7 @@ export const BIKE_CATALOG: BikeSpec[] = [
   },
   {
     id: 'diablo-1000',
-    name: 'DIABLO 1000 R',
+    name: 'STORMCELL 1000',
     classLabel: 'CLASS S • LITER',
     tagline: 'Carbon-trimmed yellow beast that shrugs off rival hits and shreds uphill climbs.',
     price: 7000,
@@ -90,7 +90,7 @@ export const BIKE_CATALOG: BikeSpec[] = [
   },
   {
     id: 'wild-thing-2000',
-    name: 'WILD THING 2000',
+    name: 'NULLSTAR X',
     classLabel: 'CLASS X • PROTOTYPE',
     tagline: 'Midnight purple cyber-prototype — 205 MPH top speed, reinforced frame, and 4x Nitro.',
     price: 13000,

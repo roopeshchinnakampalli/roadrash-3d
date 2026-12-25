@@ -1,0 +1,46 @@
+name: iOS build check
+
+on:
+  push:
+    branches: ['ios-**']
+    paths-ignore: ['**.md']
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:ios
+      - name: Build for the simulator
+        run: >
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Launch on an iPhone and an iPad simulator
+        run: |
+          mkdir -p shots
+          APP=build/Build/Products/Debug-iphonesimulator/App.app
+          for kind in iPhone iPad; do
+            id=$(xcrun simctl list devices available -j | jq -r --arg k "$kind" '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith($k))][0].udid')
+            xcrun simctl boot "$id"
+            xcrun simctl bootstatus "$id" -b
+            xcrun simctl install "$id" "$APP"
+            xcrun simctl launch "$id" app.throttlefeud.game
+            sleep 25
+            xcrun simctl spawn "$id" launchctl list | grep app.throttlefeud.game
+            xcrun simctl io "$id" screenshot "shots/$kind.png"
+            xcrun simctl shutdown "$id"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simulator-screenshots
+          path: shots

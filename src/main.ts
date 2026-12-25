@@ -13,3 +13,5 @@ const game = new RoadRash3DGame(container, {
 });
 
 ui = new UIManager(game);
+
+if (import.meta.env.DEV) (window as unknown as { __game: RoadRash3DGame }).__game = game;

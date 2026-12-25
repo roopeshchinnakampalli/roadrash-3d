@@ -3,7 +3,7 @@ import { StageConfig } from '../types';
 export const STAGES: StageConfig[] = [
   {
     id: 'pacific-coast',
-    name: 'PACIFIC COAST',
+    name: 'SUNSET STRAND',
     location: 'Highway 1 • California',
     level: 1,
     difficulty: 'LEVEL 1 • CLASSIC',
@@ -45,7 +45,7 @@ export const STAGES: StageConfig[] = [
   },
   {
     id: 'sierra-nevada',
-    name: 'SIERRA NEVADA',
+    name: 'GRANITE PASS',
     location: 'Alpine Pass • Sierra Range',
     level: 2,
     difficulty: 'LEVEL 2 • ALPINE',
@@ -86,7 +86,7 @@ export const STAGES: StageConfig[] = [
   },
   {
     id: 'redwood-forest',
-    name: 'REDWOOD FOREST',
+    name: 'MISTWOOD',
     location: 'Humboldt Canyon • N. California',
     level: 3,
     difficulty: 'LEVEL 3 • TECHNICAL',
@@ -127,7 +127,7 @@ export const STAGES: StageConfig[] = [
   },
   {
     id: 'desert-highway',
-    name: 'DESERT HIGHWAY',
+    name: 'EMBER MESA',
     location: 'Mojave Badlands • Route 66',
     level: 4,
     difficulty: 'LEVEL 4 • HIGH SPEED',

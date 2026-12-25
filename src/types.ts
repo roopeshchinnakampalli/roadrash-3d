@@ -214,6 +214,8 @@ export interface HUDTelemetry {
   nitroCharges: number;
   maxNitroCharges: number;
   nitroActive: boolean;
+  /** Progress (0-1) toward the next earned nitro charge. */
+  boostPct: number;
   wheelieActive: boolean;
   shieldActive: boolean;
   starFrenzyActive: boolean;

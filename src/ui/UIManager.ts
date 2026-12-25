@@ -13,6 +13,8 @@ import {
 } from '../engine/firebase';
 import { RoadRash3DGame } from '../engine/RoadRash3DGame';
 import { GameMode, HUDTelemetry } from '../types';
+import { hasOnlineServices, isTouchDevice, touchLabel } from '../platform';
+import { TouchControls } from './TouchControls';
 
 export class UIManager {
   private game: RoadRash3DGame;
@@ -38,12 +40,21 @@ export class UIManager {
   private speedCanvas = document.getElementById('speed-lines-canvas') as HTMLCanvasElement;
   private speedCtx: CanvasRenderingContext2D;
   private speedPhase = 0;
+  private touch: TouchControls | null = null;
 
   constructor(game: RoadRash3DGame) {
     this.game = game;
     this.speedCtx = this.speedCanvas.getContext('2d')!;
     this.resizeSpeedCanvas();
     window.addEventListener('resize', () => this.resizeSpeedCanvas());
+    document.documentElement.classList.toggle('touch', isTouchDevice);
+    document.documentElement.classList.toggle('offline', !hasOnlineServices);
+    if (isTouchDevice) {
+      this.touch = new TouchControls(game.input);
+      document.querySelectorAll('.btn').forEach((btn) => {
+        btn.textContent = touchLabel(btn.textContent || '').trim();
+      });
+    }
     this.bindEvents();
     this.bindAuthLifecycle();
     this.renderTitleUI();
@@ -189,7 +200,7 @@ export class UIManager {
     document.getElementById('btn-reset-career')?.addEventListener('click', () => {
       if (!this.resetArmed) {
         this.resetArmed = true;
-        this.setGarageToast('CLICK RESET SAVE AGAIN TO CONFIRM');
+        this.setGarageToast(isTouchDevice ? 'TAP RESET SAVE AGAIN TO CONFIRM' : 'CLICK RESET SAVE AGAIN TO CONFIRM');
       } else {
         this.resetArmed = false;
         this.game.resetCareer();
@@ -217,7 +228,7 @@ export class UIManager {
       input.value = tag;
 
       // Deferred sign-in on save: prompt Google Sign-In first when unauthenticated!
-      if (!auth.currentUser) {
+      if (hasOnlineServices && !auth.currentUser) {
         msg.textContent = 'Signing in with Google to save profile...';
         await this.triggerGoogleSignIn(async () => {
           const ok = await this.game.career.updateProfileIdentity(tag, this.selectedAvatarDraft);
@@ -230,7 +241,7 @@ export class UIManager {
 
       msg.textContent = 'Saving...';
       const ok = await this.game.career.updateProfileIdentity(tag, this.selectedAvatarDraft);
-      msg.textContent = ok ? '✓ Profile saved & synced!' : `Error: ${this.game.career.lastSyncError || 'Could not save'}`;
+      msg.textContent = ok ? '✓ Profile saved!' : `Error: ${this.game.career.lastSyncError || 'Could not save'}`;
       this.renderTitleUI();
       this.renderProfileModal();
     });
@@ -274,6 +285,8 @@ export class UIManager {
       btn.classList.toggle('muted', muted);
     });
 
+    document.getElementById('btn-touch-pause')?.addEventListener('click', () => this.game.pauseRace());
+    document.getElementById('btn-touch-camera')?.addEventListener('click', () => this.game.cycleCamera());
     document.getElementById('btn-resume')?.addEventListener('click', () => this.game.resumeRace());
     document.getElementById('btn-restart-pause')?.addEventListener('click', () => this.game.startRace());
     document.getElementById('btn-title-pause')?.addEventListener('click', () => this.game.returnToTitle());
@@ -379,7 +392,7 @@ export class UIManager {
     `;
 
     const saveBtn = document.getElementById('btn-save-profile')!;
-    saveBtn.textContent = this.currentUser ? 'SAVE PROFILE' : 'SIGN IN WITH GOOGLE & SAVE';
+    saveBtn.textContent = this.currentUser || !hasOnlineServices ? 'SAVE PROFILE' : 'SIGN IN WITH GOOGLE & SAVE';
     document.getElementById('btn-profile-signout')!.classList.toggle('hidden', !this.currentUser);
 
     // Achievements grid (12 badges!)
@@ -710,7 +723,7 @@ export class UIManager {
     document.getElementById('stat-armor-val')!.textContent = `${spec.maxArmor} HP`;
     (document.getElementById('stat-armor-bar') as HTMLElement).style.width = `${Math.min(100, (spec.maxArmor / 185) * 100)}%`;
 
-    document.getElementById('garage-nitro-val')!.textContent = `${'●'.repeat(spec.nitroCharges)} (${spec.nitroCharges}x SHIFT)`;
+    document.getElementById('garage-nitro-val')!.textContent = touchLabel(`${'●'.repeat(spec.nitroCharges)} (${spec.nitroCharges}x SHIFT)`);
     document.getElementById('garage-fines')!.textContent = `REPAIR: $${spec.repairCost} • BAIL: $${spec.bailCost}`;
 
     const actionBtn = document.getElementById('btn-garage-action') as HTMLButtonElement;
@@ -718,10 +731,10 @@ export class UIManager {
       actionBtn.textContent = '★ CURRENTLY EQUIPPED';
       actionBtn.className = 'btn btn-secondary btn-block';
     } else if (owned) {
-      actionBtn.textContent = 'EQUIP SUPERBIKE (ENTER)';
+      actionBtn.textContent = touchLabel('EQUIP SUPERBIKE (ENTER)');
       actionBtn.className = 'btn btn-accent btn-block';
     } else if (canAfford) {
-      actionBtn.textContent = `BUY & EQUIP FOR $${spec.price.toLocaleString()} (ENTER)`;
+      actionBtn.textContent = touchLabel(`BUY & EQUIP FOR $${spec.price.toLocaleString()} (ENTER)`);
       actionBtn.className = 'btn btn-primary btn-block';
     } else {
       actionBtn.textContent = `NEED $${(spec.price - career.cash).toLocaleString()} MORE CASH`;
@@ -732,6 +745,7 @@ export class UIManager {
   public updateHUD(t: HUDTelemetry) {
     // High-Speed Radial Motion Streaks & Combat Hit/KO Screen Vignette
     this.renderSpeedLines(t);
+    this.touch?.update(t);
 
     if (t.hitFlash > 0.02) {
       this.combatFlash.style.background =
@@ -791,7 +805,7 @@ export class UIManager {
     document.getElementById('hud-gear')!.textContent = `G${t.gear}`;
     (document.getElementById('hud-rpm-fill') as HTMLElement).style.width = `${Math.round(t.rpm * 100)}%`;
     const nosDots = '●'.repeat(t.nitroCharges) + '○'.repeat(Math.max(0, t.maxNitroCharges - t.nitroCharges));
-    document.getElementById('hud-nitro-pips')!.textContent = `NOS ${nosDots}`;
+    document.getElementById('hud-nitro-pips')!.textContent = `NOS ${nosDots} ${Math.round(t.boostPct * 100)}%`;
     this.nitroVignette.classList.toggle('active', t.nitroActive);
 
     // Rider / Bike / Rival Bars
@@ -865,7 +879,7 @@ export class UIManager {
     if (t.mode === 'BUSTED') {
       heading.textContent = 'BUSTED!';
       heading.style.color = '#ff4d4f';
-      sub.textContent = "Officer O'Leary arrested you after a wipeout!";
+      sub.textContent = "The highway patrol arrested you after a wipeout!";
     } else if (t.mode === 'WRECKED') {
       heading.textContent = 'BIKE WRECKED!';
       heading.style.color = '#ff8a3d';
@@ -926,7 +940,7 @@ export class UIManager {
       payEl.innerHTML = '';
     }
 
-    document.getElementById('end-auth-cta')?.classList.toggle('hidden', Boolean(auth.currentUser));
+    document.getElementById('end-auth-cta')?.classList.toggle('hidden', Boolean(auth.currentUser) || !hasOnlineServices);
   }
 
   private formatTime(sec: number): string {

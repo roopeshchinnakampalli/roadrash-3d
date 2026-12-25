@@ -7,13 +7,18 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --port 4173"
+    "preview": "vite preview --port 4173",
+    "build:ios": "tsc --noEmit && vite build --mode ios && cap sync ios"
   },
   "dependencies": {
+    "@capacitor/core": "^8.7.2",
+    "@capacitor/haptics": "^8.0.3",
+    "@capacitor/ios": "^8.7.2",
     "firebase": "^13.5.1",
     "three": "^0.172.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
     "@types/three": "^0.172.0",
     "typescript": "^5.7.3",
     "vite": "^6.1.0"
