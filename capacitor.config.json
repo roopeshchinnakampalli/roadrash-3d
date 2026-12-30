@@ -1,6 +1,6 @@
 {
-  "appId": "app.ebbrunner.game",
-  "appName": "Ebbrunner",
+  "appId": "app.tidecross.game",
+  "appName": "Tidecross",
   "webDir": "dist",
   "backgroundColor": "#2f8f9d",
   "ios": { "contentInset": "never", "scrollEnabled": false }

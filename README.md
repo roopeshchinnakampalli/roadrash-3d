@@ -1,6 +1,6 @@
-# Ebbrunner
+# Tidecross
 
-An original motorbike racing game for iPhone, iPad and the browser. Riders race along a sandbar at low tide towards a lighthouse, while the returning tide chases them. "Ebbrunner" is a working title.
+An original motorbike racing game for iPhone, iPad and the browser. Riders race along a sandbar at low tide towards a lighthouse, while the returning tide chases them.
 
 Built with TypeScript, Three.js, Vite and Capacitor. Every model, sound and tune is made in code, so there are no outside art or music files. The fonts, Unbounded and Figtree, are open source (SIL Open Font License).
 

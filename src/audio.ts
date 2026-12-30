@@ -13,20 +13,41 @@ export class Audio {
   private step = 0;
   private nextStep = 0;
   private racing = false;
+  private paused = false;
   on = true;
 
   /** Browsers and iOS only allow sound after a tap. */
   unlock() {
     if (this.ctx) {
-      if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
+      if (!this.paused && this.ctx.state !== 'running') {
+        void this.ctx.resume().catch(() => {});
+      }
       return;
     }
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
     try {
-      this.ctx = new AudioContext();
+      this.ctx = new Ctor();
     } catch {
       return;
     }
     const c = this.ctx;
+    // Play a 1-sample silent buffer to reliably wake iOS WKWebView audio on first tap.
+    try {
+      const kick = c.createBufferSource();
+      kick.buffer = c.createBuffer(1, 1, c.sampleRate);
+      kick.connect(c.destination);
+      kick.start(0);
+    } catch {
+      // Ignore if already unlocked.
+    }
+    c.addEventListener('statechange', () => {
+      if (!this.paused && (c.state === 'suspended' || (c.state as string) === 'interrupted')) {
+        void c.resume().catch(() => {});
+      } else if (c.state === 'running') {
+        this.nextStep = c.currentTime + 0.05;
+      }
+    });
     this.master = c.createGain();
     this.master.gain.value = this.on ? 0.7 : 0;
     const squash = c.createDynamicsCompressor();
@@ -73,8 +94,19 @@ export class Audio {
   }
 
   suspend(paused: boolean) {
+    this.paused = paused;
     if (!this.ctx) return;
+    if (!paused) this.nextStep = this.ctx.currentTime + 0.05;
     void (paused ? this.ctx.suspend() : this.ctx.resume()).catch(() => {});
+  }
+
+  /** Recover audio after iOS phone calls, notifications, or Control Center interruptions. */
+  resumeIfActive() {
+    if (!this.ctx || this.paused) return;
+    if (this.ctx.state !== 'running') {
+      this.nextStep = this.ctx.currentTime + 0.05;
+      void this.ctx.resume().catch(() => {});
+    }
   }
 
   /** `rev` 0 to 1.4, `danger` 0 to 1 for how close the wave is. */

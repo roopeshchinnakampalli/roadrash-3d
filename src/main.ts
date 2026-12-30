@@ -3,7 +3,7 @@ import { Audio } from './audio';
 import { BIKES, PAINTS, PLACES, RIDER_COUNT } from './config';
 import { Input } from './input';
 import { buzz } from './platform';
-import { loadSave, storeSave } from './save';
+import { hydrateNativeSave, loadSave, storeSave } from './save';
 import { clamp } from './sim/course';
 import { Race, reward, type RaceEvent } from './sim/race';
 import { Hud } from './ui/hud';
@@ -317,6 +317,12 @@ document.addEventListener('visibilitychange', () => {
   }
   last = performance.now();
 });
+window.addEventListener('focus', () => {
+  if (screen !== 'paused') audio.resumeIfActive();
+});
+window.addEventListener('pageshow', () => {
+  if (screen !== 'paused') audio.resumeIfActive();
+});
 window.addEventListener('resize', () => stage.resize());
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
@@ -383,6 +389,13 @@ function frame(now: number) {
 
 drawSound();
 goHome();
+hydrateNativeSave(save, () => {
+  audio.setOn(save.sound);
+  drawSound();
+  $('paints').dispatchEvent(new Event('repaint'));
+  if (screen === 'home') goHome();
+  else if (screen === 'garage') drawGarageText();
+});
 requestAnimationFrame(frame);
 
-if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { ebb: { stage, get race() { return race; }, save } });
+if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { tidecross: { stage, get race() { return race; }, save } });
